@@ -22,3 +22,10 @@ export async function getImage(projectId: string, id: string): Promise<Blob | un
   const r = (await request(db.transaction('images').objectStore('images').get([projectId, id]))) as ImageRecord | undefined;
   return r?.blob;
 }
+
+/** Every reference image of a project (for backups). */
+export async function listImages(projectId: string): Promise<{ id: string; blob: Blob }[]> {
+  const db = await openDb();
+  const all = (await request(db.transaction('images').objectStore('images').index('byProject').getAll(projectId))) as ImageRecord[];
+  return all.map((r) => ({ id: r.id, blob: r.blob }));
+}

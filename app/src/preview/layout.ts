@@ -2,8 +2,8 @@
 //
 // Units: `size` is the em height in CSS pixels, `tracking` is extra space after
 // every character as a fraction of the em, `advance(c)` is the glyph's advance in
-// font units and `unitsPerEm` converts it to ems. There is no kerning yet
-// (deliverable 7); each glyph simply sits at the running pen position.
+// font units and `unitsPerEm` converts it to ems. Kerning (optional) shifts a glyph
+// by the pair value against the previous glyph on the same line.
 
 export interface LayoutOptions {
   advance: (char: string) => number;
@@ -12,6 +12,8 @@ export interface LayoutOptions {
   tracking: number;
   /** Line width available, px. Lines wrap at spaces; a word wider than a line breaks mid-word. */
   maxWidth: number;
+  /** Kerning in font units between two adjacent characters (negative = tighter). Omit for none. */
+  kern?: (left: string, right: string) => number;
 }
 
 export interface PlacedGlyph {
@@ -30,17 +32,22 @@ export interface TextLayout {
 /** Greedy word wrap. Explicit "\n" always breaks; spaces that would overflow are dropped at the wrap. */
 export function layoutText(text: string, o: LayoutOptions): TextLayout {
   const step = (c: string): number => (o.advance(c) / o.unitsPerEm + o.tracking) * o.size;
+  const kernPx = (l: string | undefined, r: string): number => (l && o.kern ? (o.kern(l, r) / o.unitsPerEm) * o.size : 0);
   const glyphs: PlacedGlyph[] = [];
   let line = 0;
 
   for (const [pi, para] of text.split('\n').entries()) {
     if (pi > 0) line++;
     let x = 0;
+    let prev: string | undefined; // previous character on this line
     // Tokens alternate runs of spaces and runs of non-space characters.
     for (const token of para.match(/ +|[^ ]+/g) ?? []) {
       const chars = [...token];
       const isSpace = token.startsWith(' ');
-      const width = chars.reduce((sum, c) => sum + step(c), 0);
+      let width = 0;
+      chars.forEach((c, i) => {
+        width += step(c) + (i > 0 ? kernPx(chars[i - 1], c) : kernPx(prev, c));
+      });
       if (isSpace) {
         for (const c of chars) {
           const w = step(c);
@@ -48,16 +55,20 @@ export function layoutText(text: string, o: LayoutOptions): TextLayout {
             // Wrap: the rest of the spaces vanish at the line end.
             line++;
             x = 0;
+            prev = undefined;
             break;
           }
+          x += kernPx(prev, c);
           glyphs.push({ char: c, x, line });
           x += w;
+          prev = c;
         }
         continue;
       }
       if (x > 0 && x + width > o.maxWidth) {
         line++;
         x = 0;
+        prev = undefined;
       }
       for (const c of chars) {
         const w = step(c);
@@ -65,9 +76,12 @@ export function layoutText(text: string, o: LayoutOptions): TextLayout {
         if (x > 0 && x + w > o.maxWidth) {
           line++;
           x = 0;
+          prev = undefined;
         }
+        x += kernPx(prev, c);
         glyphs.push({ char: c, x, line });
         x += w;
+        prev = c;
       }
     }
   }

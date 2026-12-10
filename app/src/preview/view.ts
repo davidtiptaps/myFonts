@@ -3,7 +3,7 @@
 // ink layer, and export a PNG screenshot (text + annotations) via the share sheet.
 
 import { exportShapes } from '../layers/model.ts';
-import type { Project } from '../library/model.ts';
+import { kernMap, type Project } from '../library/model.ts';
 import { drawInk } from '../editor/render.ts';
 import type { Glyph, Shapes } from '../editor/types.ts';
 import { listGlyphs } from '../storage/index.ts';
@@ -73,13 +73,14 @@ export function previewPage(project: Project): PageSpec {
 
   // ------------------------------------------------------------ layout & drawing
 
+  const kerns = kernMap(project.kerning);
   const fallbackAdvance = (c: string): number => project.unitsPerEm * (c === ' ' ? 0.25 : 0.6);
   const advance = (c: string): number => glyphs.get(c)?.advance ?? fallbackAdvance(c);
   const pad = (): number => Math.max(16, state.size * 0.4);
 
   function relayout(): void {
     if (stageW <= 0) return;
-    layout = layoutText(state.text, { advance, unitsPerEm: project.unitsPerEm, size: state.size, tracking: state.tracking, maxWidth: stageW - pad() * 2 });
+    layout = layoutText(state.text, { advance, unitsPerEm: project.unitsPerEm, size: state.size, tracking: state.tracking, maxWidth: stageW - pad() * 2, kern: (l, r) => kerns.get(l + r) ?? 0 });
     stageH = Math.max(220, Math.ceil(pad() * 2 + layout.lineCount * state.size * state.spacing));
     stage.style.height = `${stageH}px`;
     paintText();

@@ -49,3 +49,15 @@ describe('helpers', () => {
     expect(strokeHit(s, 0.5, 0.2, 0.02)).toBe(false);
   });
 });
+
+describe('layoutText kerning', () => {
+  const base = { advance: () => 500, unitsPerEm: 1000, size: 100, tracking: 0, maxWidth: 10_000 };
+  it('shifts a glyph by the pair value and leaves others alone', () => {
+    const l = layoutText('AVA', { ...base, kern: (a, b) => (a === 'A' && b === 'V' ? -100 : 0) });
+    expect(l.glyphs.map((g) => g.x)).toEqual([0, 40, 90]);
+  });
+  it('does not kern across a line start', () => {
+    const l = layoutText('A\nV', { ...base, kern: () => -100 });
+    expect(l.glyphs.map((g) => g.x)).toEqual([0, 0]);
+  });
+});

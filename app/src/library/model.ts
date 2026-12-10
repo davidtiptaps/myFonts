@@ -32,6 +32,40 @@ export interface Project {
   updatedAt: number;
   /** Number of glyphs with at least one outline. Kept current by the editor. */
   glyphCount: number;
+  /** Font name-table fields entered on the Export page. */
+  meta?: FontMeta;
+  /** Kerning pairs (font units, negative = tighter). Applied in the preview and written to kern/GPOS on export. */
+  kerning?: KernPair[];
+}
+
+export interface FontMeta {
+  version?: string;
+  copyright?: string;
+  designer?: string;
+  designerUrl?: string;
+  manufacturer?: string;
+  description?: string;
+  license?: string;
+  licenseUrl?: string;
+}
+
+export interface KernPair {
+  left: string;
+  right: string;
+  value: number;
+}
+
+/** Return a new pair list with (left, right) set to `value`; a value of 0 removes the pair. Sorted for stable display. */
+export function withKern(pairs: readonly KernPair[] | undefined, left: string, right: string, value: number): KernPair[] {
+  const rest = (pairs ?? []).filter((k) => !(k.left === left && k.right === right));
+  const v = Math.round(value);
+  if (v !== 0) rest.push({ left, right, value: v });
+  return rest.sort((a, b) => a.left.localeCompare(b.left) || a.right.localeCompare(b.right));
+}
+
+/** Kerning lookup for the preview: a Map keyed "left right" → value. */
+export function kernMap(pairs: readonly KernPair[] | undefined): Map<string, number> {
+  return new Map((pairs ?? []).map((k) => [k.left + k.right, k.value]));
 }
 
 export interface NewProjectInput {

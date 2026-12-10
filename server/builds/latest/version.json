@@ -1,4 +1,4 @@
 {
-  "version": "0.6.0",
-  "notes": "Type Preview: set text in the current font with size, line spacing, tracking and background color, annotate with Apple Pencil on a separate layer, and save a PNG screenshot via the share sheet."
+  "version": "0.7.0",
+  "notes": "Export TrueType (.ttf) and OpenType (.otf) fonts with name-table metadata and kerning (kern + GPOS), a kerning-pair editor, kerning in Type Preview, and project backup JSON."
 }

@@ -55,6 +55,14 @@ Read this file instead of the original spec. Keep it up to date after every deli
     hit test; `view.ts` page: text canvas + separate ink canvas (Annotate toggle; pen/eraser/3 colors/undo/clear; once a pen is
     seen fingers do not draw), sliders, background swatches, settings in localStorage `myfonts.preview.<projectId>`, annotations
     are session-only. Screenshot = text + ink at 2x PNG via `navigator.share({files})`, else download.
+  - `export/` (grid bar button "Export" → `page.ts`): `outline.ts` glyph → loops, cubic→quadratic (`cubicToQuads`), TrueType
+    winding; `sfnt.ts` table assembler/reader + checksums; `tables.ts` hand-written name, OS/2 (v4), post 3, kern (fmt 0), GPOS
+    (PairPos fmt 1, DFLT+latn); `build.ts` `buildFont(project, glyphs, 'ttf'|'otf')`: TTF = own glyf/loca/head/hhea/maxp/hmtx/cmap4
+    (OVERLAP_SIMPLE flag set since monoline strokes overlap); OTF = opentype.js v2 CFF (it cannot write glyf/GPOS/kern) re-assembled
+    with our name/OS/2 + kern/GPOS. Only glyphs with ink (+ space) are exported; .notdef is a box. `kerning.ts` pair editor (pick
+    left/right, ±10 units, canvas preview); pairs live on `Project.kerning`, metadata on `Project.meta`; `kernMap`/`withKern` in
+    library/model.ts; preview `layoutText` takes optional `kern`. `backup.ts` JSON backup (project, glyphs, base64 images; restore is
+    deliverable 8); `deliver.ts` share sheet else download. Validated with OTS (opentype-sanitizer) and fontTools; `FONT_OUT=<dir> npx vitest run src/export` dumps test fonts.
   - `storage/db.ts` IndexedDB `myfonts` v1: stores `projects` (id), `glyphs` ([projectId, char], index
     `byProject`), `settings` (key). `storage/projects.ts` CRUD; delete/duplicate carry glyphs.
   - `assets/icon-source.png` original icon. `scripts/generate-icons.ts` (`npm run icons`) rebuilds the "Aa" mark as vector
@@ -95,7 +103,7 @@ Read this file instead of the original spec. Keep it up to date after every deli
 4. [x] Glyph grid and all four drawing tools with Pencil support (v0.4.0)
 5. [x] Layers and reference import (images, PDF) (v0.5.0)
 6. [x] Typing preview and screenshot (v0.6.0)
-7. [ ] Export TTF/OTF with metadata and kerning
+7. [x] Export TTF/OTF with metadata and kerning, backup JSON (v0.7.0)
 8. [ ] Local storage, Export Backup, sync PIN flow
 9. [ ] Node server, start-server.bat, update checking
 10. [ ] Tests, README, final push

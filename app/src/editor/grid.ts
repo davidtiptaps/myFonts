@@ -7,6 +7,7 @@ import { h } from '../ui/dom.ts';
 import { icon } from '../ui/icons.ts';
 import { barButton, type NavStack, type PageHandle, type PageSpec } from '../ui/nav.ts';
 import { previewPage } from '../preview/view.ts';
+import { exportPage } from '../export/page.ts';
 import { showMenu, type MenuItem } from '../ui/overlay.ts';
 import { GLYPH_SAVED, glyphEditorPage, glyphTitle } from './page.ts';
 import { renderThumbnail } from './render.ts';
@@ -115,10 +116,12 @@ export function glyphGridPage(nav: NavStack, initial: Project, items: (handle: P
 
   const previewBtn = barButton(icon('textformat', 24), 'Type Preview', () => void nav.push(previewPage(project)));
 
+  const exportBtn = barButton(icon('share', 24), 'Export', () => void nav.push(exportPage(nav, project)));
+
   return {
     title: project.name,
     content,
-    trailing: [previewBtn, more],
+    trailing: [exportBtn, previewBtn, more],
     onMount: (hd) => {
       handle = hd;
       void refresh();
