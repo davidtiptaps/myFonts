@@ -1,4 +1,4 @@
 {
-  "version": "0.5.0",
-  "notes": "Layers: drawing and reference layers with a layer panel (add, delete, duplicate, reorder, show/hide, lock, rename, opacity). Import reference images (PNG, JPG, SVG) and PDF pages."
+  "version": "0.6.0",
+  "notes": "Type Preview: set text in the current font with size, line spacing, tracking and background color, annotate with Apple Pencil on a separate layer, and save a PNG screenshot via the share sheet."
 }

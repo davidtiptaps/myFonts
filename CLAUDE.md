@@ -50,6 +50,11 @@ Read this file instead of the original spec. Keep it up to date after every deli
     image downscale to 2048 px (SVG kept), pdf.js lazy-loaded with its worker via `?url`; PDF page
     picker renders thumbnails one by one. Workbox precaches `.mjs` too (pdf worker ~1.3 MB);
     the server in deliverable 9 must serve `.mjs` as `text/javascript`.
+  - `preview/` Type Preview page (bar button on the glyph grid): `layout.ts` pure word-wrap layout (size, tracking; no kerning
+    until deliverable 7), `inkFor`, `previewFileName`; `ink.ts` Pencil annotation strokes (normalised by stage width) + eraser
+    hit test; `view.ts` page: text canvas + separate ink canvas (Annotate toggle; pen/eraser/3 colors/undo/clear; once a pen is
+    seen fingers do not draw), sliders, background swatches, settings in localStorage `myfonts.preview.<projectId>`, annotations
+    are session-only. Screenshot = text + ink at 2x PNG via `navigator.share({files})`, else download.
   - `storage/db.ts` IndexedDB `myfonts` v1: stores `projects` (id), `glyphs` ([projectId, char], index
     `byProject`), `settings` (key). `storage/projects.ts` CRUD; delete/duplicate carry glyphs.
   - `assets/icon-source.png` original icon. `scripts/generate-icons.ts` (`npm run icons`) rebuilds the "Aa" mark as vector
@@ -89,7 +94,7 @@ Read this file instead of the original spec. Keep it up to date after every deli
 3. [x] App shell, Apple navigation, appearance setting, project library (v0.3.0)
 4. [x] Glyph grid and all four drawing tools with Pencil support (v0.4.0)
 5. [x] Layers and reference import (images, PDF) (v0.5.0)
-6. [ ] Typing preview and screenshot
+6. [x] Typing preview and screenshot (v0.6.0)
 7. [ ] Export TTF/OTF with metadata and kerning
 8. [ ] Local storage, Export Backup, sync PIN flow
 9. [ ] Node server, start-server.bat, update checking
