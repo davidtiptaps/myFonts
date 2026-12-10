@@ -128,7 +128,7 @@ export function openSettings(): void {
         detail: server ?? 'Not set',
         accessory: 'chevron',
         onClick: guarded('Server Address', async () => {
-          const v = await promptText('Server Address', server ?? '', 'Save', 'The laptop’s Tailscale name and port, for example laptop.tailnet.ts.net:8443');
+          const v = await promptText('Server Address', server ?? '', 'Save', 'The laptop’s Tailscale name and port, for example laptop.tailnet.ts.net:8445');
           if (v !== null) await setServerUrl(v);
         }),
       }),

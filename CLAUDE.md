@@ -100,7 +100,7 @@ Read this file instead of the original spec. Keep it up to date after every deli
 - Layers: reference (locked by default) and drawing; no blend modes. PDF import via pdf.js.
 - Storage: IndexedDB; backups matter (iOS may clear storage).
 - Export library: opentype.js (planned); validate output with a font validator.
-- Sync: HTTPS on port 8443 with `tailscale cert` cert; 4-digit PIN, server stores salted hash only;
+- Sync: HTTPS on port 8445 (8443 is taken by a tailscale serve rule) with `tailscale cert` cert; 4-digit PIN, server stores salted hash only;
   newest edit wins per project, older copy saved in `server/data/`.
 - Updates: Settings → Check for Updates compares installed version with `GET /api/version`.
 

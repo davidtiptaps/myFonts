@@ -1,4 +1,4 @@
-// myFonts laptop server: HTTPS (Tailscale cert) on 8443, hosts builds/latest, PIN-protected sync.
+// myFonts laptop server: HTTPS (Tailscale cert) on 8445, hosts builds/latest, PIN-protected sync.
 //   GET  /api/version         -> { version, notes }            (public)
 //   GET  /api/projects        -> [{ id, updatedAt }]           (PIN)
 //   GET  /api/projects/:id    -> ProjectBackup JSON            (PIN)
@@ -16,7 +16,7 @@ import { PIN_PATTERN, PinStore, Throttle } from './pin.js';
 import { serveStatic } from './static.js';
 import { ID_PATTERN, ProjectStore, stampOf } from './store.js';
 
-export const DEFAULT_PORT = 8443;
+export const DEFAULT_PORT = 8445;
 const MAX_BODY = 256 * 1024 * 1024; // backups embed reference images as base64
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const dataDir = join(root, 'data');

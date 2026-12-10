@@ -16,7 +16,7 @@ One-time setup on the laptop:
 
 1. Install [Node.js](https://nodejs.org) and [Tailscale](https://tailscale.com/download), and sign in to Tailscale on both the laptop and the iPad (same tailnet).
 2. In the Tailscale admin console (DNS page) turn on **MagicDNS** and **HTTPS Certificates**.
-3. Double-click `server\start-server.bat`. It checks Node and Tailscale, installs and builds the server if needed, requests the HTTPS certificate once, and starts the server. The window prints the address, e.g. `https://<laptop-name>.<tailnet>.ts.net:8443`.
+3. Double-click `server\start-server.bat`. It checks Node and Tailscale, installs and builds the server if needed, requests the HTTPS certificate once, and starts the server. The window prints the address, e.g. `https://<laptop-name>.<tailnet>.ts.net:8445`.
 
 On the iPad:
 
@@ -50,7 +50,7 @@ npm run build
 npm start          # or start-server.bat
 ```
 
-`MYFONTS_HTTP=1` runs the server over plain HTTP for local testing, `MYFONTS_PORT` changes the port (default 8443).
+`MYFONTS_HTTP=1` runs the server over plain HTTP for local testing, `MYFONTS_PORT` changes the port (default 8445; 8443 is taken by a tailscale serve rule on the laptop).
 
 ## Release
 
