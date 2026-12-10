@@ -35,3 +35,14 @@ describe('server url', () => {
     expect(() => normalizeServerUrl('')).toThrow();
   });
 });
+
+describe('update check', () => {
+  it('compares versions numerically', async () => {
+    const { compareVersions, isNewer } = await import('./update.ts');
+    expect(compareVersions('0.9.0', '0.8.0')).toBeGreaterThan(0);
+    expect(compareVersions('0.10.0', '0.9.9')).toBeGreaterThan(0);
+    expect(compareVersions('1.0', '1.0.0')).toBe(0);
+    expect(isNewer('0.8.0', '0.8.0')).toBe(false);
+    expect(isNewer('0.9.0', '0.8.0')).toBe(true);
+  });
+});

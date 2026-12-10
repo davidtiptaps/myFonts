@@ -2,7 +2,7 @@
 
 import { exportLibraryBackup, getLastBackup, restoreFromText } from '../export/library.ts';
 import { pickFile } from '../layers/import.ts';
-import { getLastSync, getPinRecord, getServerUrl, changePin, isValidPin, removePin, setPin, setServerUrl, syncNow, SyncAuthError, unlockWithPin, getSessionPin } from '../sync/index.ts';
+import { applyUpdate, fetchLatestVersion, isNewer, getLastSync, getPinRecord, getServerUrl, changePin, isValidPin, removePin, setPin, setServerUrl, syncNow, SyncAuthError, unlockWithPin, getSessionPin } from '../sync/index.ts';
 import { isPersisted, storageEstimate } from '../storage/index.ts';
 import { APPEARANCES, loadAppearance, saveAppearance, type Appearance } from './appearance.ts';
 import { h } from './dom.ts';
@@ -29,6 +29,25 @@ async function ensurePin(): Promise<boolean> {
     if (await unlockWithPin(pin.trim())) return true;
   }
   return false;
+}
+
+/** Settings > About > Check for Updates. */
+async function checkForUpdates(): Promise<void> {
+  try {
+    const latest = await fetchLatestVersion();
+    if (!isNewer(latest.version, __APP_VERSION__)) {
+      await note('You’re Up to Date', `myFonts ${__APP_VERSION__} is the latest version.`);
+      return;
+    }
+    const choice = await showAlert({
+      title: `Version ${latest.version} Available`,
+      message: `${latest.notes ? latest.notes + '\n\n' : ''}You have ${__APP_VERSION__}. Your fonts are not affected.`,
+      buttons: [{ label: 'Later', value: 'later', style: 'cancel' }, { label: 'Update Now', value: 'update' }],
+    });
+    if (choice.button === 'update') await applyUpdate();
+  } catch (e) {
+    await note('Couldn’t Check for Updates', errText(e));
+  }
 }
 
 export function openSettings(): void {
@@ -173,6 +192,6 @@ export function openSettings(): void {
   };
   void renderDynamic();
 
-  const content = h('div', { class: 'grouped' }, appearanceGroup, backupGroup, syncGroup, storageGroup, section([row({ label: 'Version', detail: __APP_VERSION__ })], 'About'));
+  const content = h('div', { class: 'grouped' }, appearanceGroup, backupGroup, syncGroup, storageGroup, section([row({ label: 'Version', detail: __APP_VERSION__ }), row({ label: 'Check for Updates', onClick: checkForUpdates })], 'About', 'Compares this app with the build on the laptop server.'));
   presentSheet({ title: 'Settings', content });
 }
