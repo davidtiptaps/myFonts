@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fbfbfd"/><stop offset="1" stop-color="#d3d4da"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0" r="0.75">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.9"/><stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="rimTop" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="1"/><stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="rimBottom" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0.6" stop-color="#000000" stop-opacity="0"/><stop offset="1" stop-color="#000000" stop-opacity="0.18"/>
+    </linearGradient>
+    <linearGradient id="glass" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#4a4a52"/><stop offset="0.5" stop-color="#16161a"/><stop offset="1" stop-color="#000000"/>
+    </linearGradient>
+    <filter id="soft" x="-10%" y="-10%" width="120%" height="130%"><feGaussianBlur stdDeviation="14"/></filter>
+    <filter id="blur3"><feGaussianBlur stdDeviation="3"/></filter>
+    <filter id="blur40"><feGaussianBlur stdDeviation="40"/></filter>
+    <!-- Upper edge of every stroke: the stroke minus itself shifted down. -->
+    <mask id="topEdge" maskUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024">
+      <path d="M233 719 V357 Q233 305 285 305 H415 Q467 305 467 357 V719 M233 514 H467 M568 449 H739 Q791 449 791 501 V719 H594 Q568 719 568 693 V624 Q568 598 594 598 H760" fill="none" stroke-width="92" stroke-linecap="round" stroke-linejoin="round" stroke="#fff"/>
+      <g transform="translate(0 12)"><path d="M233 719 V357 Q233 305 285 305 H415 Q467 305 467 357 V719 M233 514 H467 M568 449 H739 Q791 449 791 501 V719 H594 Q568 719 568 693 V624 Q568 598 594 598 H760" fill="none" stroke-width="94" stroke-linecap="round" stroke-linejoin="round" stroke="#000"/></g>
+    </mask>
+    <!-- Lower inner edge: the stroke minus itself shifted up. -->
+    <mask id="bottomEdge" maskUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024">
+      <path d="M233 719 V357 Q233 305 285 305 H415 Q467 305 467 357 V719 M233 514 H467 M568 449 H739 Q791 449 791 501 V719 H594 Q568 719 568 693 V624 Q568 598 594 598 H760" fill="none" stroke-width="92" stroke-linecap="round" stroke-linejoin="round" stroke="#fff"/>
+      <g transform="translate(0 -10)"><path d="M233 719 V357 Q233 305 285 305 H415 Q467 305 467 357 V719 M233 514 H467 M568 449 H739 Q791 449 791 501 V719 H594 Q568 719 568 693 V624 Q568 598 594 598 H760" fill="none" stroke-width="94" stroke-linecap="round" stroke-linejoin="round" stroke="#000"/></g>
+    </mask>
+  </defs>
+
+  <!-- Frosted tile -->
+  <rect width="1024" height="1024" fill="url(#tile)"/>
+  <ellipse cx="512" cy="40" rx="620" ry="380" fill="url(#glow)" filter="url(#blur40)"/>
+  <rect width="1024" height="48" fill="url(#rimTop)" opacity="0.9"/>
+  <rect width="1024" height="1024" fill="url(#rimBottom)"/>
+
+  <g transform="translate(0 0) scale(1)">
+    <!-- Depth: soft shadow under the glass mark -->
+    <g transform="translate(0 22)" opacity="0.35" filter="url(#soft)"><path d="M233 719 V357 Q233 305 285 305 H415 Q467 305 467 357 V719 M233 514 H467 M568 449 H739 Q791 449 791 501 V719 H594 Q568 719 568 693 V624 Q568 598 594 598 H760" fill="none" stroke-width="92" stroke-linecap="round" stroke-linejoin="round" stroke="#000"/></g>
+    <!-- Dark translucent glass body -->
+    <path d="M233 719 V357 Q233 305 285 305 H415 Q467 305 467 357 V719 M233 514 H467 M568 449 H739 Q791 449 791 501 V719 H594 Q568 719 568 693 V624 Q568 598 594 598 H760" fill="none" stroke-width="92" stroke-linecap="round" stroke-linejoin="round" stroke="url(#glass)" stroke-opacity="0.94"/>
+    <!-- Subtle inner shadow along the lower inner edges -->
+    <rect width="1024" height="1024" fill="#000" opacity="0.55" mask="url(#bottomEdge)" filter="url(#blur3)"/>
+    <!-- Specular highlights along the top edges -->
+    <rect width="1024" height="1024" fill="#fff" opacity="0.75" mask="url(#topEdge)" filter="url(#blur3)"/>
+    <!-- White inline from the original design, with a faint glow -->
+    <path d="M233 719 V357 Q233 305 285 305 H415 Q467 305 467 357 V719 M233 514 H467 M568 449 H739 Q791 449 791 501 V719 H594 Q568 719 568 693 V624 Q568 598 594 598 H760" fill="none" stroke-width="20" stroke-linecap="round" stroke-linejoin="round" stroke="#fff" stroke-opacity="0.25" filter="url(#blur3)"/>
+    <path d="M233 719 V357 Q233 305 285 305 H415 Q467 305 467 357 V719 M233 514 H467 M568 449 H739 Q791 449 791 501 V719 H594 Q568 719 568 693 V624 Q568 598 594 598 H760" fill="none" stroke-width="12" stroke-linecap="round" stroke-linejoin="round" stroke="#fff"/>
+  </g>
+</svg>
