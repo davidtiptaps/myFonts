@@ -121,4 +121,4 @@ Read this file instead of the original spec. Keep it up to date after every deli
 7. [x] Export TTF/OTF with metadata and kerning, backup JSON (v0.7.0)
 8. [x] Local storage, Export Backup, sync PIN flow (v0.8.0; server endpoints are deliverable 9)
 9. [x] Node server, start-server.bat, update checking (v0.9.0)
-10. [ ] Tests, README, final push
+10. [x] Tests, README, final push (v1.0.0)
