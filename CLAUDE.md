@@ -17,6 +17,15 @@ Read this file instead of the original spec. Keep it up to date after every deli
   - `src/editor` (glyph editing, 4 drawing tools), `src/layers`, `src/library` (project list),
     `src/export` (TTF/OTF, kerning, metadata), `src/storage` (IndexedDB), `src/sync` (server sync + PIN),
     `src/ui` (Apple-style shell, components, SF-style inline SVG icons). `src/main.ts` entry.
+  - `ui/nav.ts` NavStack (push/pop, large title collapsing into a translucent bar, edge-swipe back; PageSpec
+    `onMount` gives a PageHandle for `setTitle`, `onAppear` fires when popped back to). `ui/overlay.ts` sheets,
+    alerts/prompt/confirm, pull-down menus (one `#overlay` layer; keys only act on the topmost). `ui/list.ts`
+    inset grouped rows. `ui/dom.ts` `h()` builder + `animate()` (timer fallback: never block on WAAPI).
+    `ui/appearance.ts` + inline script in index.html (localStorage `myfonts.appearance`). `ui/settings.ts` sheet.
+  - `library/model.ts` Project type, GLYPH_SET (88), pure helpers (tested). `library/view.ts` grid page,
+    New Font sheet, Rename/Duplicate/Delete menu (… button or long press), placeholder project page.
+  - `storage/db.ts` IndexedDB `myfonts` v1: stores `projects` (id), `glyphs` ([projectId, char], index
+    `byProject`), `settings` (key). `storage/projects.ts` CRUD; delete/duplicate carry glyphs.
   - `assets/icon-source.png` original icon. `scripts/generate-icons.ts` (`npm run icons`) rebuilds the "Aa" mark as vector
     centerlines (dark glass stroke + white inline) with Liquid Glass styling and writes `public/icons/`: icon.svg,
     icon-1024, apple-touch-icon (180), icon-192, icon-512, icon-maskable-512 (mark at 78% for safe zone), favicon-32.
@@ -27,7 +36,8 @@ Read this file instead of the original spec. Keep it up to date after every deli
   - `data/` synced backups (git-ignored except `.gitkeep`). `certs/` Tailscale cert/key (git-ignored).
 
 ## Decisions
-- Colors: black/white only via system colors, no accent. Appearance System/Light/Dark.
+- Colors: black/white only via iOS system grays with CSS `light-dark()`, no accent; systemRed only for
+  destructive actions. Appearance System/Light/Dark sets `<html data-appearance>` → `color-scheme`.
 - Font: system stack (`-apple-system`). iOS controls: large titles, inset grouped lists, sheets, translucent bars.
 - Canvas: `touch-action: none`, Pointer Events, Pencil pressure/tilt, ignore touch while pen active.
 - Glyphs: A–Z, a–z, 0–9, `. , ; : ! ? ' " - _ ( ) [ ] { } / @ & # % + = * $` and space. UPM 1000 default, per project.
@@ -41,6 +51,7 @@ Read this file instead of the original spec. Keep it up to date after every deli
 - Updates: Settings → Check for Updates compares installed version with `GET /api/version`.
 
 ## Commands
+- App version shows in Settings via `__APP_VERSION__` (vite `define` from package.json).
 - App dev: `cd app; npm run dev` · build: `npm run build` (typecheck + vite → `app/dist`) · tests: `npm test` (vitest)
 - Server: `cd server; npm run build` then `npm start`, or double-click `start-server.bat`
 - Release (each change): build app, copy `app/dist/*` to `server/builds/latest/`, bump `version.json`
@@ -49,7 +60,7 @@ Read this file instead of the original spec. Keep it up to date after every deli
 ## Deliverables (status)
 1. [x] Scaffold, CLAUDE.md, Git, first push (v0.1.0)
 2. [x] Icon generation and manifest (v0.2.0)
-3. [ ] App shell, Apple navigation, appearance setting, project library
+3. [x] App shell, Apple navigation, appearance setting, project library (v0.3.0)
 4. [ ] Glyph grid and all four drawing tools with Pencil support
 5. [ ] Layers and reference import (images, PDF)
 6. [ ] Typing preview and screenshot

@@ -1,2 +1,3 @@
-// Module: storage (implemented in a later deliverable).
-export {};
+// Module: storage. IndexedDB persistence for projects, glyphs and settings.
+export { openDb, requestPersistence, isPersisted } from './db.ts';
+export { listProjects, getProject, putProject, deleteProject, duplicateProject } from './projects.ts';

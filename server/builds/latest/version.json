@@ -1,4 +1,4 @@
 {
-  "version": "0.2.0",
-  "notes": "Liquid Glass app icon and web app manifest."
+  "version": "0.3.0",
+  "notes": "App shell with iPad-style navigation, Light/Dark/System appearance, and the font library (create, rename, duplicate, delete)."
 }
