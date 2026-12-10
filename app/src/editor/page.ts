@@ -1,0 +1,360 @@
+// Glyph editor page: canvas + floating tool bar, undo/redo, previous/next
+// glyph, and a menu for width, Mark as Done and Clear. Saves automatically.
+
+import { GLYPH_SET, type Project } from '../library/model.ts';
+import { getGlyph, putGlyph } from '../storage/index.ts';
+import { h } from '../ui/dom.ts';
+import { icon, type IconName } from '../ui/icons.ts';
+import { barButton, type PageHandle, type PageSpec } from '../ui/nav.ts';
+import { confirmDestructive, promptText, showMenu } from '../ui/overlay.ts';
+import { EditorView, type Tool } from './canvas.ts';
+import { boundsOf, flatten } from './geometry.ts';
+import { BrushTool, MonolineTool, PenTool, SelectTool, type EditorDoc, type Selection } from './tools.ts';
+import { openTraceSheet } from './trace-sheet.ts';
+import { emptyGlyph, glyphStatus, hasShapes, type Glyph } from './types.ts';
+
+type ToolName = 'select' | 'pen' | 'brush' | 'monoline';
+const TOOL_KEY = 'myfonts.tool';
+const WIDTH_KEY = 'myfonts.brushWidth';
+const SAVE_DELAY_MS = 400;
+const HISTORY_LIMIT = 100;
+
+/** Window event fired after a glyph is written to storage (detail: the Glyph). */
+export const GLYPH_SAVED = 'myfonts:glyph-saved';
+
+export const glyphTitle = (char: string): string => (char === ' ' ? 'Space' : char);
+
+/** Snapshot of the editable parts of a glyph, for undo/redo. */
+type Snapshot = Pick<Glyph, 'contours' | 'strokes' | 'advanceWidth'>;
+const snapshot = (g: Glyph): Snapshot => structuredClone({ contours: g.contours, strokes: g.strokes, advanceWidth: g.advanceWidth });
+
+export function countDrawn(all: readonly Glyph[]): number {
+  return all.filter((g) => hasShapes(g)).length;
+}
+
+export function glyphEditorPage(project: Project, startIndex: number): PageSpec {
+  let index = startIndex;
+  let glyph: Glyph = emptyGlyph(project.id, GLYPH_SET[index] ?? 'A', project.unitsPerEm);
+  let handle: PageHandle | null = null;
+  let undoStack: Snapshot[] = [];
+  let redoStack: Snapshot[] = [];
+  let saveTimer = 0;
+  let dirty = false;
+  // Brush width persists between sessions, as a fraction of the em.
+  let widthRatio = Number(localStorage.getItem(WIDTH_KEY)) || 0.08;
+
+  const host = h('div', { class: 'editor-stage' });
+  const view = new EditorView(host, glyph, project);
+
+  const save = async (): Promise<void> => {
+    window.clearTimeout(saveTimer);
+    if (!dirty) return;
+    dirty = false;
+    glyph.updatedAt = Date.now();
+    const saved = structuredClone(glyph);
+    await putGlyph(saved, countDrawn);
+    window.dispatchEvent(new CustomEvent<Glyph>(GLYPH_SAVED, { detail: saved }));
+  };
+  const scheduleSave = (): void => {
+    dirty = true;
+    window.clearTimeout(saveTimer);
+    saveTimer = window.setTimeout(() => void save(), SAVE_DELAY_MS);
+  };
+
+  const roundAll = (g: Glyph): void => {
+    for (const list of [...g.contours.map((c) => c.nodes), ...g.strokes.map((s) => s.nodes)]) {
+      for (const n of list) for (const k of ['x', 'y', 'ix', 'iy', 'ox', 'oy'] as const) n[k] = Math.round(n[k]);
+    }
+  };
+
+  const doc: EditorDoc = {
+    get glyph() {
+      return glyph;
+    },
+    project,
+    get width() {
+      return Math.round(project.unitsPerEm * widthRatio);
+    },
+    selection: null,
+    commit(mutate) {
+      pushUndo();
+      mutate(glyph);
+      roundAll(glyph);
+      afterChange();
+    },
+    beginChange() {
+      pushUndo();
+    },
+    changed(final) {
+      if (final) afterChange();
+      else view.requestDraw();
+    },
+    selectionChanged() {
+      updateChrome();
+      view.requestDraw();
+    },
+  };
+
+  const pushUndo = (): void => {
+    undoStack.push(snapshot(glyph));
+    if (undoStack.length > HISTORY_LIMIT) undoStack.shift();
+    redoStack = [];
+  };
+  const restore = (s: Snapshot): void => {
+    glyph.contours = s.contours;
+    glyph.strokes = s.strokes;
+    glyph.advanceWidth = s.advanceWidth;
+    doc.selection = null;
+    afterChange();
+  };
+  const undo = (): void => {
+    const s = undoStack.pop();
+    if (!s) return;
+    redoStack.push(snapshot(glyph));
+    restore(s);
+  };
+  const redo = (): void => {
+    const s = redoStack.pop();
+    if (!s) return;
+    undoStack.push(snapshot(glyph));
+    restore(s);
+  };
+  const afterChange = (): void => {
+    if (!hasShapes(glyph)) glyph.complete = false;
+    scheduleSave();
+    updateChrome();
+    view.requestDraw();
+  };
+
+  // ---- tools
+  const tools: Record<ToolName, Tool> = {
+    select: new SelectTool(doc).bind(view),
+    pen: new PenTool(doc).bind(view),
+    brush: new BrushTool(doc).bind(view),
+    monoline: new MonolineTool(doc).bind(view),
+  };
+  const storedTool = localStorage.getItem(TOOL_KEY);
+  let current: ToolName = storedTool === 'select' || storedTool === 'pen' || storedTool === 'monoline' ? storedTool : 'brush';
+  const setTool = (name: ToolName): void => {
+    if (current === 'pen') (tools.pen as PenTool).finish();
+    current = name;
+    localStorage.setItem(TOOL_KEY, name);
+    view.tool = tools[name];
+    if (name !== 'select') doc.selection = null;
+    updateChrome();
+    view.requestDraw();
+  };
+
+  // ---- floating tool bar
+  const toolBtn = (name: ToolName, ic: IconName, label: string): HTMLButtonElement =>
+    h('button', { class: 'tool-btn', attrs: { 'aria-label': label, title: label }, on: { click: () => setTool(name) } }, icon(ic, 24));
+  const toolButtons: Record<ToolName, HTMLButtonElement> = {
+    select: toolBtn('select', 'cursor', 'Select'),
+    pen: toolBtn('pen', 'penTool', 'Pen'),
+    brush: toolBtn('brush', 'brush', 'Brush'),
+    monoline: toolBtn('monoline', 'monoline', 'Monoline'),
+  };
+  const traceBtn = h('button', { class: 'tool-btn', attrs: { 'aria-label': 'Trace Image', title: 'Trace Image' }, on: { click: () => trace() } }, icon('photo', 24));
+  const widthSlider = h('input', { class: 'width-slider', attrs: { type: 'range', min: '0.01', max: '0.3', step: '0.005', 'aria-label': 'Stroke width', value: String(widthRatio) } });
+  widthSlider.addEventListener('input', () => {
+    widthRatio = Number(widthSlider.value);
+    localStorage.setItem(WIDTH_KEY, String(widthRatio));
+    const sel = doc.selection;
+    if (sel?.kind === 'stroke') {
+      const s = glyph.strokes[sel.index];
+      if (s) {
+        s.width = doc.width;
+        view.requestDraw();
+      }
+    }
+  });
+  widthSlider.addEventListener('pointerdown', () => {
+    if (doc.selection?.kind === 'stroke') doc.beginChange();
+  });
+  widthSlider.addEventListener('change', () => {
+    if (doc.selection?.kind === 'stroke') afterChange();
+  });
+  const widthDot = h('span', { class: 'width-dot' });
+  const widthGroup = h('div', { class: 'tool-group width-group' }, widthDot, widthSlider);
+  const deleteBtn = h('button', { class: 'tool-btn', attrs: { 'aria-label': 'Delete Shape', title: 'Delete Shape' }, on: { click: () => deleteSelection() } }, icon('trash', 22));
+  const prevBtn = h('button', { class: 'tool-btn', attrs: { 'aria-label': 'Previous Glyph' }, on: { click: () => void go(-1) } }, icon('chevronLeft', 22));
+  const nextBtn = h('button', { class: 'tool-btn', attrs: { 'aria-label': 'Next Glyph' }, on: { click: () => void go(1) } }, icon('chevronRight', 22));
+  const pencilHint = h('div', { class: 'editor-hint', text: 'Draw with Apple Pencil. Use fingers to pan and pinch to zoom.' });
+  const toolbar = h(
+    'div',
+    { class: 'tool-bar' },
+    prevBtn,
+    h('div', { class: 'tool-group' }, toolButtons.select, toolButtons.pen, toolButtons.brush, toolButtons.monoline, traceBtn),
+    widthGroup,
+    deleteBtn,
+    nextBtn,
+  );
+  const content = h('div', { class: 'editor' }, host, toolbar, pencilHint);
+
+  const undoBtn = barButton(icon('undo', 22), 'Undo', () => undo());
+  const redoBtn = barButton(icon('redo', 22), 'Redo', () => redo());
+  const doneBtn = barButton(icon('checkCircle', 24), 'Mark as Done', () => toggleComplete());
+  const moreBtn = barButton(icon('ellipsis', 24), 'Glyph actions', (btn) =>
+    showMenu(btn, [
+      { label: 'Set Width…', icon: 'pencil', action: () => void setWidth() },
+      { label: 'Fit Width to Drawing', icon: 'duplicate', action: () => fitWidth() },
+      { label: 'Clear Glyph', icon: 'trash', destructive: true, action: () => void clear() },
+    ]),
+  );
+
+  function updateChrome(): void {
+    for (const [name, btn] of Object.entries(toolButtons)) btn.classList.toggle('active', name === current);
+    widthGroup.hidden = !(current === 'brush' || current === 'monoline' || doc.selection?.kind === 'stroke');
+    if (doc.selection?.kind === 'stroke') {
+      const s = glyph.strokes[doc.selection.index];
+      if (s) widthSlider.value = String(s.width / project.unitsPerEm);
+    } else widthSlider.value = String(widthRatio);
+    const px = Math.max(4, Math.min(28, Number(widthSlider.value) * 90));
+    widthDot.style.width = widthDot.style.height = `${px}px`;
+    deleteBtn.hidden = doc.selection === null;
+    undoBtn.disabled = undoStack.length === 0;
+    redoBtn.disabled = redoStack.length === 0;
+    const status = glyphStatus(glyph);
+    doneBtn.classList.toggle('on', status === 'complete');
+    doneBtn.setAttribute('aria-label', status === 'complete' ? 'Mark as Not Done' : 'Mark as Done');
+    doneBtn.disabled = !hasShapes(glyph) && glyph.char !== ' ';
+    prevBtn.disabled = index === 0;
+    nextBtn.disabled = index === GLYPH_SET.length - 1;
+    pencilHint.hidden = view.pencilDetected;
+  }
+
+  function deleteSelection(): void {
+    const sel = doc.selection;
+    if (!sel) return;
+    doc.selection = null;
+    doc.commit((g) => {
+      if (sel.kind === 'contour') g.contours.splice(sel.index, 1);
+      else g.strokes.splice(sel.index, 1);
+    });
+  }
+
+  function toggleComplete(): void {
+    glyph.complete = !glyph.complete;
+    scheduleSave();
+    updateChrome();
+  }
+
+  async function setWidth(): Promise<void> {
+    const v = await promptText('Advance Width', String(glyph.advanceWidth), 'Set', `In font units (em = ${project.unitsPerEm}).`);
+    if (v === null) return;
+    const n = Math.round(Number(v));
+    if (!Number.isFinite(n) || n < 0 || n > project.unitsPerEm * 4) return;
+    doc.commit((g) => {
+      g.advanceWidth = n;
+    });
+  }
+
+  /** Side bearings of 5% em on each side; the drawing is shifted so its left edge sits at the bearing. */
+  function fitWidth(): void {
+    const pts = [...glyph.contours.flatMap((c) => flatten(c.nodes, true, 8))];
+    const strokePts = glyph.strokes.flatMap((s) => flatten(s.nodes, false, 8).flatMap((p) => [{ x: p.x - s.width / 2, y: p.y }, { x: p.x + s.width / 2, y: p.y }]));
+    const b = boundsOf([...pts, ...strokePts]);
+    if (!b) return;
+    const lsb = Math.round(project.unitsPerEm * 0.05);
+    const dx = Math.round(lsb - b.minX);
+    doc.commit((g) => {
+      for (const list of [...g.contours.map((c) => c.nodes), ...g.strokes.map((s) => s.nodes)]) {
+        for (const n of list) {
+          n.x += dx;
+          n.ix += dx;
+          n.ox += dx;
+        }
+      }
+      g.advanceWidth = Math.round(b.maxX - b.minX + lsb * 2);
+    });
+    view.fit();
+  }
+
+  async function clear(): Promise<void> {
+    if (!hasShapes(glyph)) return;
+    if (!(await confirmDestructive(`Clear “${glyphTitle(glyph.char)}”?`, 'All shapes in this glyph will be removed. You can undo this.', 'Clear'))) return;
+    doc.selection = null;
+    doc.commit((g) => {
+      g.contours = [];
+      g.strokes = [];
+    });
+  }
+
+  function trace(): void {
+    if (current === 'pen') (tools.pen as PenTool).finish();
+    openTraceSheet(project, (r) => {
+      const wasEmpty = !hasShapes(glyph);
+      doc.commit((g) => {
+        g.contours.push(...r.contours);
+        if (wasEmpty) g.advanceWidth = r.advanceWidth;
+      });
+      if (wasEmpty) view.fit();
+      setTool('select');
+    });
+  }
+
+  async function load(i: number): Promise<void> {
+    index = i;
+    const char = GLYPH_SET[i] ?? 'A';
+    glyph = (await getGlyph(project.id, char)) ?? emptyGlyph(project.id, char, project.unitsPerEm);
+    view.glyph = glyph;
+    undoStack = [];
+    redoStack = [];
+    doc.selection = null;
+    handle?.setTitle(glyphTitle(char));
+    view.fit();
+    updateChrome();
+  }
+
+  async function go(delta: number): Promise<void> {
+    const next = index + delta;
+    if (next < 0 || next >= GLYPH_SET.length) return;
+    if (current === 'pen') (tools.pen as PenTool).finish();
+    await save();
+    await load(next);
+  }
+
+  // Keyboard shortcuts for a hardware keyboard on iPad.
+  const onKey = (e: KeyboardEvent): void => {
+    if (document.getElementById('overlay')?.childElementCount) return;
+    const mod = e.metaKey || e.ctrlKey;
+    if (mod && e.key.toLowerCase() === 'z') {
+      e.preventDefault();
+      if (e.shiftKey) redo();
+      else undo();
+    } else if ((e.key === 'Backspace' || e.key === 'Delete') && doc.selection) deleteSelection();
+    else if (e.key === 'Enter' && current === 'pen') (tools.pen as PenTool).finish();
+    else if (!mod && (e.key === 'v' || e.key === 'p' || e.key === 'b' || e.key === 'm')) setTool(({ v: 'select', p: 'pen', b: 'brush', m: 'monoline' } as const)[e.key]);
+  };
+  document.addEventListener('keydown', onKey);
+  // Save when the app goes to the background; iOS may kill it without warning.
+  const onHide = (): void => {
+    if (document.visibilityState === 'hidden') void save();
+  };
+  document.addEventListener('visibilitychange', onHide);
+
+  view.tool = tools[current];
+  updateChrome();
+  const pointerSeen = (): void => updateChrome();
+  host.addEventListener('pointerdown', pointerSeen);
+
+  return {
+    title: glyphTitle(GLYPH_SET[index] ?? 'A'),
+    content,
+    fullBleed: true,
+    trailing: [undoBtn, redoBtn, doneBtn, moreBtn],
+    onMount: (hd) => {
+      handle = hd;
+      void load(index);
+    },
+    onDestroy: () => {
+      if (current === 'pen') (tools.pen as PenTool).finish();
+      void save();
+      document.removeEventListener('keydown', onKey);
+      document.removeEventListener('visibilitychange', onHide);
+      view.destroy();
+    },
+  };
+}
+
+export type { Selection };

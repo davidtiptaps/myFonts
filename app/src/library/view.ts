@@ -4,7 +4,8 @@
 import { deleteProject, duplicateProject, listProjects, putProject } from '../storage/index.ts';
 import { h } from '../ui/dom.ts';
 import { icon } from '../ui/icons.ts';
-import { fieldRow, row, section } from '../ui/list.ts';
+import { glyphGridPage } from '../editor/grid.ts';
+import { fieldRow, section } from '../ui/list.ts';
 import { barButton, type NavStack, type PageHandle, type PageSpec } from '../ui/nav.ts';
 import { confirmDestructive, presentSheet, promptText, showMenu, type MenuItem } from '../ui/overlay.ts';
 import { openSettings } from '../ui/settings.ts';
@@ -29,7 +30,7 @@ export function libraryPage(nav: NavStack): PageSpec {
   const names = (exceptId?: string): string[] => projects.filter((p) => p.id !== exceptId).map((p) => p.name);
 
   const open = (p: Project): void => {
-    void nav.push(projectPage(p, (handle) => menuItems(p, handle)));
+    void nav.push(glyphGridPage(nav, p, (handle) => menuItems(p, handle)));
   };
 
   const menuItems = (p: Project, handle?: PageHandle): MenuItem[] => [
@@ -163,38 +164,4 @@ function emptyState(onCreate: () => void): HTMLElement {
     h('div', { class: 'empty-message', text: 'Create a font, then draw each letter with Apple Pencil.' }),
     h('button', { class: 'pill-btn', text: 'New Font', on: { click: onCreate } }),
   );
-}
-
-/**
- * Project page. The glyph grid and editor replace this body in deliverable 4;
- * for now it shows the project's settings so the navigation flow is complete.
- */
-function projectPage(p: Project, items: (handle: PageHandle) => MenuItem[]): PageSpec {
-  let handle: PageHandle | undefined;
-  const more = barButton(icon('ellipsis', 24), 'Font actions', (btn) => {
-    if (handle) showMenu(btn, items(handle));
-  });
-  const content = h(
-    'div',
-    { class: 'grouped' },
-    section(
-      [
-        row({ label: 'Style', detail: p.style }),
-        row({ label: 'Units per em', detail: String(p.unitsPerEm) }),
-        row({ label: 'Ascender', detail: String(p.ascender) }),
-        row({ label: 'Descender', detail: String(p.descender) }),
-        row({ label: 'Glyphs', detail: `${p.glyphCount} of ${GLYPH_SET.length}` }),
-      ],
-      'Font',
-      'Glyph drawing is coming in the next update.',
-    ),
-  );
-  return {
-    title: p.name,
-    content,
-    trailing: [more],
-    onMount: (mounted) => {
-      handle = mounted;
-    },
-  };
 }

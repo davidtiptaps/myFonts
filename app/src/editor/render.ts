@@ -1,0 +1,68 @@
+// Drawing glyphs on a 2D canvas. Paths are built in font units; callers set a
+// transform that flips y (font y-up → canvas y-down).
+
+import type { Project } from '../library/model.ts';
+import type { Glyph, PathNode } from './types.ts';
+
+export function appendPath(path: Path2D, nodes: readonly PathNode[], closed: boolean): void {
+  const first = nodes[0];
+  if (!first) return;
+  path.moveTo(first.x, first.y);
+  const n = nodes.length;
+  for (let i = 1; i < (closed ? n + 1 : n); i++) {
+    const a = nodes[i - 1] as PathNode;
+    const b = nodes[i % n] as PathNode;
+    path.bezierCurveTo(a.ox, a.oy, b.ix, b.iy, b.x, b.y);
+  }
+  if (closed) path.closePath();
+}
+
+export function contoursPath(glyph: Pick<Glyph, 'contours'>): Path2D {
+  const p = new Path2D();
+  for (const c of glyph.contours) appendPath(p, c.nodes, true);
+  return p;
+}
+
+/**
+ * Draw the glyph's ink: filled contours (nonzero winding, so overlapping
+ * brush strokes merge and reversed contours cut holes) and monoline strokes
+ * as round-capped canvas strokes, which match their expanded outlines.
+ */
+export function drawInk(ctx: CanvasRenderingContext2D, glyph: Pick<Glyph, 'contours' | 'strokes'>, color: string): void {
+  ctx.fillStyle = color;
+  ctx.fill(contoursPath(glyph), 'nonzero');
+  ctx.strokeStyle = color;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  for (const s of glyph.strokes) {
+    const p = new Path2D();
+    appendPath(p, s.nodes, false);
+    if (s.nodes.length === 1) {
+      const only = s.nodes[0] as PathNode;
+      p.lineTo(only.x + 0.01, only.y);
+    }
+    ctx.lineWidth = s.width;
+    ctx.stroke(p);
+  }
+}
+
+/** Thumbnail: the em (descender..ascender) fitted into the canvas, glyph centred on its advance. */
+export function renderThumbnail(canvas: HTMLCanvasElement, glyph: Glyph | undefined, project: Project, color: string): void {
+  const dpr = window.devicePixelRatio || 1;
+  const w = canvas.clientWidth;
+  const h = canvas.clientHeight;
+  if (w === 0 || h === 0) return;
+  canvas.width = Math.round(w * dpr);
+  canvas.height = Math.round(h * dpr);
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  if (!glyph) return;
+  const em = project.ascender - project.descender;
+  const s = ((h * 0.86) / em) * dpr;
+  const tx = (canvas.width - glyph.advanceWidth * s) / 2;
+  const ty = canvas.height / 2 + ((project.ascender + project.descender) / 2) * s;
+  ctx.setTransform(s, 0, 0, -s, tx, ty);
+  drawInk(ctx, glyph, color);
+}

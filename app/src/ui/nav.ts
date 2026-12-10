@@ -15,6 +15,8 @@ export interface PageSpec {
   /** Called each time the page becomes the top page again after a pop. */
   onAppear?: () => void;
   onDestroy?: () => void;
+  /** Full-screen content (editor canvas): no large title, bar always opaque, no page scrolling. */
+  fullBleed?: boolean;
 }
 
 export interface PageHandle {
@@ -111,8 +113,8 @@ export class NavStack {
     }
     const trailing = h('div', { class: 'navbar-side navbar-trailing' }, ...(spec.trailing ?? []));
     const bar = h('header', { class: 'navbar' }, leading, barTitle, trailing);
-    const scroll = h('div', { class: 'page-scroll' }, largeTitle, spec.content);
-    const el = h('section', { class: 'page' }, bar, scroll);
+    const scroll = spec.fullBleed ? h('div', { class: 'page-full' }, spec.content) : h('div', { class: 'page-scroll' }, largeTitle, spec.content);
+    const el = h('section', { class: spec.fullBleed ? 'page scrolled full' : 'page' }, bar, scroll);
     // iOS scroll-edge appearance: bar is clear at the top, frosted once content scrolls under it.
     scroll.addEventListener('scroll', () => el.classList.toggle('scrolled', scroll.scrollTop > COLLAPSE_AT), { passive: true });
     return { spec, el, barTitle, largeTitle, backLabel };
@@ -139,7 +141,8 @@ export class NavStack {
       p[1].el.style.transform = `translateX(${-0.3 * (w - x)}px)`;
     };
     this.root.addEventListener('pointerdown', (e) => {
-      if (this.busy || this.stack.length < 2 || e.clientX > EDGE) return;
+      // Full-bleed pages (the drawing canvas) own every touch, so no edge swipe there.
+      if (this.busy || this.stack.length < 2 || e.clientX > EDGE || this.stack.at(-1)?.spec.fullBleed) return;
       start = { id: e.pointerId, x: e.clientX, t: e.timeStamp };
       dx = 0;
     });

@@ -232,3 +232,77 @@ input { font: inherit; color: inherit; letter-spacing: inherit; -webkit-user-sel
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; }
 }
+
+/* ---------- glyph grid ---------- */
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.glyphs { padding: 0 20px; }
+.grid-summary { margin: -4px 0 20px; color: var(--label2); font-size: 15px; }
+.glyph-section { margin-bottom: 28px; }
+.glyph-section .group-header { padding-left: 0; }
+.glyph-grid { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(78px, 1fr)); }
+.glyph-cell {
+  display: flex; flex-direction: column; overflow: hidden;
+  background: var(--bg2); border-radius: 10px;
+  box-shadow: 0 0 0 0.5px var(--sep);
+  transition: transform 0.15s;
+}
+.glyph-cell:active { transform: scale(0.96); }
+.glyph-thumb { display: block; width: 100%; aspect-ratio: 1; color: var(--label); }
+.glyph-label {
+  display: flex; align-items: center; justify-content: center; gap: 5px;
+  height: 26px; border-top: 0.5px solid var(--sep);
+  font-size: 13px; color: var(--label2);
+}
+/* Status: empty ring, in-progress half-filled, done filled. */
+.status-mark { width: 8px; height: 8px; border-radius: 50%; border: 1.2px solid currentColor; flex: none; }
+.status-mark.status-empty { opacity: 0.5; }
+.status-mark.status-progress { background: linear-gradient(90deg, currentColor 50%, transparent 50%); }
+.status-mark.status-complete { background: currentColor; color: var(--label); }
+
+/* ---------- editor ---------- */
+.page-full { position: absolute; inset: 0; padding-top: calc(var(--safe-top) + var(--bar-h)); }
+.editor { position: relative; height: 100%; }
+.editor-stage { position: absolute; inset: 0; overflow: hidden; }
+.editor-canvas {
+  display: block; width: 100%; height: 100%;
+  touch-action: none;
+  color: var(--label);
+  background-color: var(--bg2);
+}
+.tool-bar {
+  position: absolute; left: 50%; bottom: calc(var(--safe-bottom) + 16px); transform: translateX(-50%);
+  display: flex; align-items: center; gap: 4px; padding: 6px;
+  max-width: calc(100% - 24px);
+  border-radius: 999px;
+  background: var(--material);
+  -webkit-backdrop-filter: saturate(180%) blur(30px);
+  backdrop-filter: saturate(180%) blur(30px);
+  box-shadow: 0 4px 30px rgba(0, 0, 0, 0.15), 0 0 0 0.5px var(--sep);
+}
+.tool-group { display: flex; align-items: center; gap: 2px; padding: 0 4px; }
+.tool-group + .tool-group, .tool-group + .tool-btn { border-left: 0.5px solid var(--sep); padding-left: 8px; }
+.tool-group[hidden], .tool-btn[hidden] { display: none; }
+.tool-btn {
+  width: 44px; height: 44px; border-radius: 22px;
+  display: flex; align-items: center; justify-content: center;
+}
+.tool-btn.active { background: var(--label); color: var(--bg2); }
+.tool-btn:active:not(.active):not(:disabled) { background: var(--fill); }
+.width-group { gap: 10px; }
+.width-dot { display: block; border-radius: 50%; background: var(--label); flex: none; }
+.width-slider { width: 120px; accent-color: var(--label); }
+.bar-btn.on { background: var(--label); color: var(--bg2); }
+.editor-hint {
+  position: absolute; top: 12px; left: 50%; transform: translateX(-50%);
+  padding: 6px 12px; border-radius: 999px;
+  background: var(--fill); color: var(--label2); font-size: 13px; white-space: nowrap;
+  pointer-events: none;
+}
+.editor-hint[hidden] { display: none; }
+
+/* ---------- trace sheet ---------- */
+.trace-stage { display: flex; flex-direction: column; align-items: center; gap: 14px; margin-bottom: 28px; }
+.trace-preview { display: none; max-width: 100%; max-height: 240px; border-radius: 10px; box-shadow: 0 0 0 0.5px var(--sep); }
+.trace-preview.ready { display: block; }
+input[type='range'] { accent-color: var(--label); }
+select.row-input { -webkit-appearance: none; appearance: none; text-align: right; text-align-last: right; color: var(--label2); }

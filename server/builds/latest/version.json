@@ -1,4 +1,4 @@
 {
-  "version": "0.3.0",
-  "notes": "App shell with iPad-style navigation, Light/Dark/System appearance, and the font library (create, rename, duplicate, delete)."
+  "version": "0.4.0",
+  "notes": "Glyph grid with status, glyph editor with metric guides, and four drawing tools: Brush (pressure and tilt), Pen (Bezier), Monoline and Trace Image."
 }

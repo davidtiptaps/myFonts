@@ -9,6 +9,7 @@ Read this file instead of the original spec. Keep it up to date after every deli
   `git push` to https://github.com/davidtiptaps/myFonts (branch `main`). GitHub is a log/share only;
   the iPad never pulls from it.
 - Keep token use low: one deliverable per thread, don't re-read the whole tree.
+- Avoid generic CSS class names (`.empty` once collided); prefix status-like classes.
 - Strict TypeScript everywhere (`strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`).
 - Comment the drawing math and font table code clearly. Keep modules separate.
 
@@ -23,7 +24,19 @@ Read this file instead of the original spec. Keep it up to date after every deli
     inset grouped rows. `ui/dom.ts` `h()` builder + `animate()` (timer fallback: never block on WAAPI).
     `ui/appearance.ts` + inline script in index.html (localStorage `myfonts.appearance`). `ui/settings.ts` sheet.
   - `library/model.ts` Project type, GLYPH_SET (88), pure helpers (tested). `library/view.ts` grid page,
-    New Font sheet, Rename/Duplicate/Delete menu (… button or long press), placeholder project page.
+    New Font sheet, Rename/Duplicate/Delete menu (… button or long press); opening a font pushes the glyph grid.
+  - `editor/types.ts` Glyph model (font units, y up): `contours` (closed, filled) + `strokes` (monoline
+    centerline + width); PathNode = point with absolute in/out handles (handle == point means none).
+    Ink contours run CCW, holes CW (TrueType export must reverse). Status empty/progress/complete
+    (`complete` is user-set via Mark as Done). `geometry.ts` math; `fit.ts` Schneider curve fit
+    (`fitCubics`, `fitNodes` with corner split); `outline.ts` variable-width offset outline (round
+    joins/caps), `freehandContour`, `monolineStroke`, `expandStroke` (use for export), `orient`;
+    `trace.ts` threshold → pixel-edge loops → corner split + smoothing → fit, holes by nesting.
+    `canvas.ts` EditorView (view transform, guides, Pencil rules: once a pen is seen fingers only
+    pan/pinch; touches ignored while pen down; coalesced events). `tools.ts` Select/Pen/Brush/Monoline;
+    `trace-sheet.ts`; `page.ts` editor page (undo/redo, auto-save 400 ms, fires `myfonts:glyph-saved`);
+    `grid.ts` glyph grid. NavStack `fullBleed` pages have no large title and no edge swipe.
+  - `storage/glyphs.ts` list/get/putGlyph (putGlyph also updates project glyphCount/updatedAt).
   - `storage/db.ts` IndexedDB `myfonts` v1: stores `projects` (id), `glyphs` ([projectId, char], index
     `byProject`), `settings` (key). `storage/projects.ts` CRUD; delete/duplicate carry glyphs.
   - `assets/icon-source.png` original icon. `scripts/generate-icons.ts` (`npm run icons`) rebuilds the "Aa" mark as vector
@@ -61,7 +74,7 @@ Read this file instead of the original spec. Keep it up to date after every deli
 1. [x] Scaffold, CLAUDE.md, Git, first push (v0.1.0)
 2. [x] Icon generation and manifest (v0.2.0)
 3. [x] App shell, Apple navigation, appearance setting, project library (v0.3.0)
-4. [ ] Glyph grid and all four drawing tools with Pencil support
+4. [x] Glyph grid and all four drawing tools with Pencil support (v0.4.0)
 5. [ ] Layers and reference import (images, PDF)
 6. [ ] Typing preview and screenshot
 7. [ ] Export TTF/OTF with metadata and kerning
