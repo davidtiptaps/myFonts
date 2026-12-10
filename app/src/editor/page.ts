@@ -2,11 +2,11 @@
 // glyph, and a menu for width, Mark as Done and Clear. Saves automatically.
 
 import { GLYPH_SET, type Project } from '../library/model.ts';
-import { getGlyph, getImage, putGlyph, putImage } from '../storage/index.ts';
+import { getGlyph, getImage, isQuotaError, putGlyph, putImage } from '../storage/index.ts';
 import { h } from '../ui/dom.ts';
 import { icon, type IconName } from '../ui/icons.ts';
 import { barButton, type PageHandle, type PageSpec } from '../ui/nav.ts';
-import { confirmDestructive, promptText, showMenu } from '../ui/overlay.ts';
+import { confirmDestructive, promptText, showAlert, showMenu } from '../ui/overlay.ts';
 import { EditorView, type Tool } from './canvas.ts';
 import { boundsOf, flatten } from './geometry.ts';
 import { BrushTool, MonolineTool, PenTool, SelectTool, type EditorDoc, type Selection } from './tools.ts';
@@ -50,13 +50,29 @@ export function glyphEditorPage(project: Project, startIndex: number): PageSpec 
   const host = h('div', { class: 'editor-stage' });
   const view = new EditorView(host, glyph, project);
 
+  let saveFailed = false;
   const save = async (): Promise<void> => {
     window.clearTimeout(saveTimer);
     if (!dirty) return;
     dirty = false;
     glyph.updatedAt = Date.now();
     const saved = structuredClone(glyph);
-    await putGlyph(saved, countDrawn);
+    try {
+      await putGlyph(saved, countDrawn);
+    } catch (err) {
+      // Keep the edit pending and tell the user once; the next change or Done retries.
+      dirty = true;
+      if (!saveFailed) {
+        saveFailed = true;
+        void showAlert({
+          title: isQuotaError(err) ? 'Storage Full' : 'Couldn’t Save',
+          message: isQuotaError(err) ? 'This iPad is out of space, so your drawing isn’t saved yet. Free some space, or export a backup.' : 'Your latest changes aren’t saved yet. Keep this screen open and try again.',
+          buttons: [{ label: 'OK', value: 'ok', style: 'cancel' }],
+        });
+      }
+      return;
+    }
+    saveFailed = false;
     window.dispatchEvent(new CustomEvent<Glyph>(GLYPH_SAVED, { detail: saved }));
   };
   const scheduleSave = (): void => {

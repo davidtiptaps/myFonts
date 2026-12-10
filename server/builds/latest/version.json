@@ -1,4 +1,1 @@
-{
-  "version": "0.7.0",
-  "notes": "Export TrueType (.ttf) and OpenType (.otf) fonts with name-table metadata and kerning (kern + GPOS), a kerning-pair editor, kerning in Type Preview, and project backup JSON."
-}
+{ "version": "0.8.0", "notes": "Library backup and restore, sync PIN flow, storage hardening" }

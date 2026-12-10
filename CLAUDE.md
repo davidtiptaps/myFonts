@@ -63,6 +63,16 @@ Read this file instead of the original spec. Keep it up to date after every deli
     left/right, ±10 units, canvas preview); pairs live on `Project.kerning`, metadata on `Project.meta`; `kernMap`/`withKern` in
     library/model.ts; preview `layoutText` takes optional `kern`. `backup.ts` JSON backup (project, glyphs, base64 images; restore is
     deliverable 8); `deliver.ts` share sheet else download. Validated with OTS (opentype-sanitizer) and fontTools; `FONT_OUT=<dir> npx vitest run src/export` dumps test fonts.
+  - Deliverable 8: `storage/settings.ts` (get/setSetting in `settings` store, `isQuotaError`, `storageEstimate`),
+    `storage/restore.ts` `replaceProject` (atomic project+glyphs+images write). `export/backup.ts` also has the whole-library
+    format `myfonts-library` (`projects: ProjectBackup[]`), `parseAnyBackup` (single or library), `planRestore` (newer
+    `updatedAt` wins: add/replace/keep). `export/library.ts` exportLibraryBackup/restoreFromText. `ui/settings.ts`: Backup
+    (Export/Restore), Sync (Server, Set/Change/Remove PIN, Sync Now), Storage. Editor save failures keep the glyph dirty and
+    alert once (quota-aware). `sync/pin.ts` salted SHA-256 PIN record in settings; PIN held in memory only, asked once per
+    session (`ensurePin` in settings.ts). `sync/plan.ts` newest wins. `sync/client.ts` server contract (deliverable 9 must match):
+    header `X-MyFonts-Pin` on every request; `GET /api/projects` -> [{id,updatedAt}]; `GET|PUT /api/projects/:id` ProjectBackup
+    JSON (server keeps the older copy); `POST /api/pin` {pin} changes PIN (header = old); 401 = wrong PIN; server with no PIN
+    adopts the first one it sees. Server URL stored as `sync.server` (https only).
   - `storage/db.ts` IndexedDB `myfonts` v1: stores `projects` (id), `glyphs` ([projectId, char], index
     `byProject`), `settings` (key). `storage/projects.ts` CRUD; delete/duplicate carry glyphs.
   - `assets/icon-source.png` original icon. `scripts/generate-icons.ts` (`npm run icons`) rebuilds the "Aa" mark as vector
@@ -104,6 +114,6 @@ Read this file instead of the original spec. Keep it up to date after every deli
 5. [x] Layers and reference import (images, PDF) (v0.5.0)
 6. [x] Typing preview and screenshot (v0.6.0)
 7. [x] Export TTF/OTF with metadata and kerning, backup JSON (v0.7.0)
-8. [ ] Local storage, Export Backup, sync PIN flow
+8. [x] Local storage, Export Backup, sync PIN flow (v0.8.0; server endpoints are deliverable 9)
 9. [ ] Node server, start-server.bat, update checking
 10. [ ] Tests, README, final push

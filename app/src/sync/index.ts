@@ -1,2 +1,4 @@
-// Module: sync (implemented in a later deliverable).
-export {};
+// Module: sync. PIN handling, planning and the HTTPS client (server comes in deliverable 9).
+export { isValidPin, getSessionPin } from './pin.ts';
+export { planSync } from './plan.ts';
+export * from './client.ts';
