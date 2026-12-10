@@ -1,0 +1,11 @@
+node_modules/
+dist/
+*.log
+.env
+# Tailscale certificate and key (never commit)
+server/certs/
+*.key
+*.crt
+# Synced user data stays on the laptop
+server/data/*
+!server/data/.gitkeep
