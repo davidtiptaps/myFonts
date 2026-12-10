@@ -6,7 +6,8 @@ import type { Project } from '../library/model.ts';
 import type { EditorView, Tool, ToolEvent } from './canvas.ts';
 import { dist, distToSegment, flatten, pointInPolygon } from './geometry.ts';
 import { freehandContour, monolineStroke, orient, outlinePolygon, smoothSamples, brushWidth, type InputSample } from './outline.ts';
-import { node, translateNode, type Glyph, type PathNode, type Pt } from './types.ts';
+import type { DrawingLayer, ReferenceLayer } from '../layers/model.ts';
+import { node, translateNode, type Glyph, type PathNode, type Pt, type Shapes } from './types.ts';
 
 export interface Selection {
   kind: 'contour' | 'stroke';
@@ -17,6 +18,12 @@ export interface Selection {
 export interface EditorDoc {
   readonly glyph: Glyph;
   readonly project: Project;
+  /** The active layer when it is a visible, unlocked drawing layer; tools draw here. */
+  readonly shapes: DrawingLayer | null;
+  /** The active layer when it is a visible, unlocked reference layer (Select moves/scales it). */
+  readonly reference: ReferenceLayer | null;
+  /** A drawing tool was used while the active layer can't take ink. */
+  blocked(): void;
   /** Stroke width in font units for Brush and Monoline. */
   readonly width: number;
   selection: Selection | null;
@@ -33,7 +40,7 @@ export interface EditorDoc {
 const fitError = (view: EditorView): number => Math.max(0.5, 0.4 / view.scale);
 const HIT_PX = 14;
 
-function nodesOf(g: Glyph, sel: Selection): PathNode[] | undefined {
+function nodesOf(g: Shapes, sel: Selection): PathNode[] | undefined {
   return sel.kind === 'contour' ? g.contours[sel.index]?.nodes : g.strokes[sel.index]?.nodes;
 }
 
@@ -104,7 +111,17 @@ type DragTarget =
   | { type: 'node'; sel: Selection; index: number }
   | { type: 'handle'; sel: Selection; index: number; which: 'in' | 'out' }
   | { type: 'shape'; sel: Selection }
-  | { type: 'advance' };
+  | { type: 'advance' }
+  | { type: 'refMove' }
+  | { type: 'refScale'; anchor: Pt };
+
+/** Corners of a reference image (font units), counter-clockwise from bottom-left. */
+const refCorners = (r: ReferenceLayer): Pt[] => [
+  { x: r.x, y: r.y },
+  { x: r.x + r.width, y: r.y },
+  { x: r.x + r.width, y: r.y + r.height },
+  { x: r.x, y: r.y + r.height },
+];
 
 export class SelectTool implements Tool {
   private drag: DragTarget | null = null;
@@ -114,8 +131,17 @@ export class SelectTool implements Tool {
   constructor(private readonly doc: EditorDoc) {}
 
   private hit(e: ToolEvent, view: EditorView): DragTarget | null {
-    const g = this.doc.glyph;
     const near = (p: Pt): boolean => dist(view.toScreen(p), e.screen) <= HIT_PX;
+    // 0. An unlocked reference image: corners scale it (about the opposite corner), inside moves it.
+    const ref = this.doc.reference;
+    if (ref) {
+      const corners = refCorners(ref);
+      for (let i = 0; i < 4; i++) if (near(corners[i] as Pt)) return { type: 'refScale', anchor: corners[(i + 2) % 4] as Pt };
+      if (e.p.x >= ref.x && e.p.x <= ref.x + ref.width && e.p.y >= ref.y && e.p.y <= ref.y + ref.height) return { type: 'refMove' };
+    }
+    const advanceHit = Math.abs(view.toScreen({ x: this.doc.glyph.advanceWidth, y: 0 }).x - e.screen.x) <= HIT_PX;
+    const g = this.doc.shapes;
+    if (!g) return advanceHit ? { type: 'advance' } : null;
     const sel = this.doc.selection;
     // 1. Handles and nodes of the selected shape.
     if (sel) {
@@ -141,8 +167,7 @@ export class SelectTool implements Tool {
       if (c && pointInPolygon(e.p, flatten(c.nodes, true, 10))) return { type: 'shape', sel: { kind: 'contour', index: i } };
     }
     // 3. The advance-width line.
-    if (Math.abs(view.toScreen({ x: g.advanceWidth, y: 0 }).x - e.screen.x) <= HIT_PX) return { type: 'advance' };
-    return null;
+    return advanceHit ? { type: 'advance' } : null;
   }
 
   private view: EditorView | null = null;
@@ -159,7 +184,7 @@ export class SelectTool implements Tool {
     this.last = e.p;
     this.moved = false;
     const sel = this.drag && 'sel' in this.drag ? this.drag.sel : null;
-    if (this.drag?.type !== 'advance') {
+    if (this.drag?.type !== 'advance' && this.drag?.type !== 'refMove' && this.drag?.type !== 'refScale') {
       this.doc.selection = sel;
       this.doc.selectionChanged();
     }
@@ -176,9 +201,27 @@ export class SelectTool implements Tool {
       this.doc.beginChange();
     }
     this.last = e.p;
-    const g = this.doc.glyph;
+    const g = this.doc.shapes;
+    const ref = this.doc.reference;
     if (d.type === 'advance') {
-      g.advanceWidth = Math.max(0, Math.round(e.p.x));
+      this.doc.glyph.advanceWidth = Math.max(0, Math.round(e.p.x));
+    } else if (d.type === 'refMove' || d.type === 'refScale') {
+      if (!ref) return;
+      if (d.type === 'refMove') {
+        ref.x += dx;
+        ref.y += dy;
+      } else {
+        // Uniform scale about the opposite corner: the larger of the two axis ratios wins.
+        const aspect = ref.width / ref.height;
+        const h = Math.max(10, Math.abs(e.p.y - d.anchor.y), Math.abs(e.p.x - d.anchor.x) / aspect);
+        const w = h * aspect;
+        ref.x = e.p.x < d.anchor.x ? d.anchor.x - w : d.anchor.x;
+        ref.y = e.p.y < d.anchor.y ? d.anchor.y - h : d.anchor.y;
+        ref.width = w;
+        ref.height = h;
+      }
+    } else if (!g) {
+      return;
     } else if (d.type === 'shape') {
       for (const n of nodesOf(g, d.sel) ?? []) translateNode(n, dx, dy);
     } else {
@@ -192,9 +235,16 @@ export class SelectTool implements Tool {
 
   up(): void {
     if (this.moved) {
-      const g = this.doc.glyph;
+      const g = this.doc.shapes;
       // Round to whole font units, as fonts store integers.
-      for (const list of [...g.contours.map((c) => c.nodes), ...g.strokes.map((s) => s.nodes)]) for (const n of list) roundNode(n);
+      if (g) for (const list of [...g.contours.map((c) => c.nodes), ...g.strokes.map((s) => s.nodes)]) for (const n of list) roundNode(n);
+      const ref = this.doc.reference;
+      if (ref) {
+        ref.x = Math.round(ref.x);
+        ref.y = Math.round(ref.y);
+        ref.width = Math.round(ref.width);
+        ref.height = Math.round(ref.height);
+      }
       this.doc.changed(true);
     }
     this.drag = null;
@@ -205,9 +255,27 @@ export class SelectTool implements Tool {
   }
 
   drawOverlay(ctx: CanvasRenderingContext2D, view: EditorView): void {
+    const ref = this.doc.reference;
+    if (ref) {
+      // Frame and corner handles of the movable reference image.
+      const pts = refCorners(ref).map((p) => view.toScreen(p));
+      strokePathStyle(ctx, view.palette().ink, 1);
+      ctx.setLineDash([5, 4]);
+      ctx.beginPath();
+      pts.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
+      ctx.closePath();
+      ctx.stroke();
+      ctx.setLineDash([]);
+      for (const p of pts) {
+        ctx.fillStyle = bgColor(view);
+        ctx.fillRect(p.x - 5, p.y - 5, 10, 10);
+        ctx.strokeRect(p.x - 5, p.y - 5, 10, 10);
+      }
+    }
     const sel = this.doc.selection;
-    if (!sel) return;
-    const nodes = nodesOf(this.doc.glyph, sel);
+    const shapes = this.doc.shapes;
+    if (!sel || !shapes) return;
+    const nodes = nodesOf(shapes, sel);
     if (!nodes) return;
     const ink = view.palette().ink;
     // Outline of the selected shape (for strokes: the centerline).
@@ -285,6 +353,10 @@ export class PenTool implements Tool {
   }
 
   down(e: ToolEvent): void {
+    if (!this.doc.shapes) {
+      this.doc.blocked();
+      return;
+    }
     const first = this.nodes[0];
     if (first && this.nodes.length >= 2 && this.view && dist(this.view.toScreen(first), e.screen) <= HIT_PX) {
       this.close();
@@ -329,7 +401,9 @@ export class PenTool implements Tool {
     this.nodes = [];
     this.dragging = null;
     if (nodes.length < 2) return;
-    this.doc.commit((g) => {
+    const g = this.doc.shapes;
+    if (!g) return;
+    this.doc.commit(() => {
       // A contour inside an odd number of existing contours becomes a hole.
       const probe = nodes[0] as PathNode;
       const depth = g.contours.filter((c) => pointInPolygon(probe, flatten(c.nodes, true, 10))).length;
@@ -363,21 +437,29 @@ export class BrushTool implements Tool {
   }
 
   down(e: ToolEvent): void {
+    if (!this.doc.shapes) {
+      this.doc.blocked();
+      this.samples = [];
+      return;
+    }
     this.samples = [{ ...e.p, pressure: e.pressure, altitude: e.altitude }];
   }
 
   move(_e: ToolEvent, samples: ToolEvent[]): void {
+    if (!this.samples.length) return;
     for (const s of samples) this.samples.push({ ...s.p, pressure: s.pressure, altitude: s.altitude });
   }
 
   up(e: ToolEvent): void {
+    if (!this.samples.length) return;
     this.samples.push({ ...e.p, pressure: this.samples.at(-1)?.pressure ?? e.pressure, altitude: e.altitude });
     const view = this.view;
     const samples = this.samples;
     this.samples = [];
     if (!view) return;
     const contour = freehandContour(samples, this.doc.width, fitError(view));
-    if (contour) this.doc.commit((g) => g.contours.push(contour));
+    const g = this.doc.shapes;
+    if (contour && g) this.doc.commit(() => g.contours.push(contour));
   }
 
   cancel(): void {
@@ -414,14 +496,21 @@ export class MonolineTool implements Tool {
   }
 
   down(e: ToolEvent): void {
+    if (!this.doc.shapes) {
+      this.doc.blocked();
+      this.points = [];
+      return;
+    }
     this.points = [e.p];
   }
 
   move(_e: ToolEvent, samples: ToolEvent[]): void {
+    if (!this.points.length) return;
     for (const s of samples) this.points.push(s.p);
   }
 
   up(e: ToolEvent): void {
+    if (!this.points.length) return;
     this.points.push(e.p);
     const view = this.view;
     const pts = this.points;
@@ -430,7 +519,8 @@ export class MonolineTool implements Tool {
     const stroke = monolineStroke(pts, this.doc.width, fitError(view) * 1.5);
     if (stroke) {
       for (const n of stroke.nodes) roundNode(n);
-      this.doc.commit((g) => g.strokes.push(stroke));
+      const g = this.doc.shapes;
+      if (g) this.doc.commit(() => g.strokes.push(stroke));
     }
   }
 

@@ -1,12 +1,11 @@
-// Project CRUD on top of db.ts. Glyph records are opaque here: any object with
-// projectId + char. Deleting or duplicating a project carries its glyphs along.
+// Project CRUD on top of db.ts. Glyph and image records are opaque here (any
+// object with projectId). Deleting or duplicating a project carries them along.
 
 import type { Project } from '../library/model.ts';
 import { done, openDb, request } from './db.ts';
 
-interface GlyphRecord {
+interface ProjectRecord {
   projectId: string;
-  char: string;
   [key: string]: unknown;
 }
 
@@ -30,20 +29,25 @@ export async function putProject(project: Project): Promise<void> {
 /** Delete a project and all of its glyphs in one transaction. */
 export async function deleteProject(id: string): Promise<void> {
   const db = await openDb();
-  const tx = db.transaction(['projects', 'glyphs'], 'readwrite');
+  const tx = db.transaction(['projects', 'glyphs', 'images'], 'readwrite');
   tx.objectStore('projects').delete(id);
-  const keys = await request(tx.objectStore('glyphs').index('byProject').getAllKeys(id));
-  for (const key of keys) tx.objectStore('glyphs').delete(key);
+  for (const store of ['glyphs', 'images'] as const) {
+    const keys = await request(tx.objectStore(store).index('byProject').getAllKeys(id));
+    for (const key of keys) tx.objectStore(store).delete(key);
+  }
   await done(tx);
 }
 
 /** Store `copy` (already given a new id and name) and copy the source project's glyphs to it. */
 export async function duplicateProject(sourceId: string, copy: Project): Promise<void> {
   const db = await openDb();
-  const tx = db.transaction(['projects', 'glyphs'], 'readwrite');
+  const tx = db.transaction(['projects', 'glyphs', 'images'], 'readwrite');
   tx.objectStore('projects').put(copy);
-  const glyphs = tx.objectStore('glyphs');
-  const records = (await request(glyphs.index('byProject').getAll(sourceId))) as GlyphRecord[];
-  for (const g of records) glyphs.put({ ...g, projectId: copy.id });
+  // Images keep their ids, so the copied glyphs' reference layers still resolve.
+  for (const store of ['glyphs', 'images'] as const) {
+    const os = tx.objectStore(store);
+    const records = (await request(os.index('byProject').getAll(sourceId))) as ProjectRecord[];
+    for (const r of records) os.put({ ...r, projectId: copy.id });
+  }
   await done(tx);
 }

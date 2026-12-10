@@ -12,6 +12,8 @@ export default defineConfig({
   plugins: [
     VitePWA({
       registerType: 'prompt',
+      // Precache everything, including the pdf.js worker (.mjs, ~1.3 MB), so PDF import works offline.
+      workbox: { globPatterns: ['**/*.{js,mjs,css,html,png,svg,json}'], maximumFileSizeToCacheInBytes: 4 * 1024 * 1024 },
       manifestFilename: 'manifest.json',
       includeAssets: ['icons/apple-touch-icon.png', 'icons/favicon-32.png', 'icons/icon.svg'],
       manifest: {

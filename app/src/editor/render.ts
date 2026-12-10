@@ -2,7 +2,8 @@
 // transform that flips y (font y-up → canvas y-down).
 
 import type { Project } from '../library/model.ts';
-import type { Glyph, PathNode } from './types.ts';
+import { exportShapes } from '../layers/model.ts';
+import type { Glyph, PathNode, Shapes } from './types.ts';
 
 export function appendPath(path: Path2D, nodes: readonly PathNode[], closed: boolean): void {
   const first = nodes[0];
@@ -17,7 +18,7 @@ export function appendPath(path: Path2D, nodes: readonly PathNode[], closed: boo
   if (closed) path.closePath();
 }
 
-export function contoursPath(glyph: Pick<Glyph, 'contours'>): Path2D {
+export function contoursPath(glyph: Pick<Shapes, 'contours'>): Path2D {
   const p = new Path2D();
   for (const c of glyph.contours) appendPath(p, c.nodes, true);
   return p;
@@ -28,7 +29,7 @@ export function contoursPath(glyph: Pick<Glyph, 'contours'>): Path2D {
  * brush strokes merge and reversed contours cut holes) and monoline strokes
  * as round-capped canvas strokes, which match their expanded outlines.
  */
-export function drawInk(ctx: CanvasRenderingContext2D, glyph: Pick<Glyph, 'contours' | 'strokes'>, color: string): void {
+export function drawInk(ctx: CanvasRenderingContext2D, glyph: Shapes, color: string): void {
   ctx.fillStyle = color;
   ctx.fill(contoursPath(glyph), 'nonzero');
   ctx.strokeStyle = color;
@@ -43,6 +44,29 @@ export function drawInk(ctx: CanvasRenderingContext2D, glyph: Pick<Glyph, 'conto
     }
     ctx.lineWidth = s.width;
     ctx.stroke(p);
+  }
+}
+
+/**
+ * Draw every visible layer bottom to top at its opacity, in a font-unit
+ * transform (y up). Reference images are drawn with a local y flip so they
+ * appear upright; (x, y) is the image's bottom-left corner.
+ */
+export function drawLayers(ctx: CanvasRenderingContext2D, glyph: Glyph, ink: string, image: (id: string) => CanvasImageSource | undefined): void {
+  for (const layer of glyph.layers) {
+    if (!layer.visible || layer.opacity <= 0) continue;
+    ctx.save();
+    ctx.globalAlpha = layer.opacity;
+    if (layer.kind === 'drawing') drawInk(ctx, layer, ink);
+    else {
+      const img = image(layer.imageId);
+      if (img) {
+        ctx.translate(layer.x, layer.y + layer.height);
+        ctx.scale(1, -1);
+        ctx.drawImage(img, 0, 0, layer.width, layer.height);
+      }
+    }
+    ctx.restore();
   }
 }
 
@@ -64,5 +88,5 @@ export function renderThumbnail(canvas: HTMLCanvasElement, glyph: Glyph | undefi
   const tx = (canvas.width - glyph.advanceWidth * s) / 2;
   const ty = canvas.height / 2 + ((project.ascender + project.descender) / 2) * s;
   ctx.setTransform(s, 0, 0, -s, tx, ty);
-  drawInk(ctx, glyph, color);
+  drawInk(ctx, exportShapes(glyph), color);
 }

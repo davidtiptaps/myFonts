@@ -105,7 +105,8 @@ describe('glyph status', () => {
     expect(g.advanceWidth).toBe(600);
     expect(glyphStatus(undefined)).toBe('empty');
     expect(glyphStatus(g)).toBe('empty');
-    g.contours.push({ nodes: [node(0, 0), node(1, 0), node(1, 1)] });
+    const layer = g.layers[0];
+    if (layer?.kind === 'drawing') layer.contours.push({ nodes: [node(0, 0), node(1, 0), node(1, 1)] });
     expect(glyphStatus(g)).toBe('progress');
     g.complete = true;
     expect(glyphStatus(g)).toBe('complete');

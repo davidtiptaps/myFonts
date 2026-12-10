@@ -36,7 +36,20 @@ Read this file instead of the original spec. Keep it up to date after every deli
     pan/pinch; touches ignored while pen down; coalesced events). `tools.ts` Select/Pen/Brush/Monoline;
     `trace-sheet.ts`; `page.ts` editor page (undo/redo, auto-save 400 ms, fires `myfonts:glyph-saved`);
     `grid.ts` glyph grid. NavStack `fullBleed` pages have no large title and no edge swipe.
-  - `storage/glyphs.ts` list/get/putGlyph (putGlyph also updates project glyphCount/updatedAt).
+  - `storage/glyphs.ts` list/get/putGlyph (putGlyph also updates project glyphCount/updatedAt; reads run
+    `normalizeGlyph`, which migrates v0.4 top-level contours/strokes into one drawing layer).
+    `storage/images.ts` reference blobs, store `images` keyed [projectId, id] (DB v2); kept until the
+    project is deleted (undo can restore layers); project duplicate copies them with the same ids.
+  - `layers/model.ts` Glyph.layers (bottom first) + activeLayerId. DrawingLayer = Shapes (contours,
+    strokes); ReferenceLayer = imageId + x,y (bottom-left), width, height in font units, locked and 50%
+    by default, never exported. `exportShapes(g)` = visible drawing layers merged (use for export and
+    thumbnails). Tools draw only on a visible, unlocked, active drawing layer (`doc.shapes`), else
+    `doc.blocked()` shows a hint; Select moves/scales an unlocked active reference (corner = scale).
+  - `layers/panel.ts` floating panel (top layer first; grip drag reorder, eye, lock, opacity,
+    Rename/Duplicate/Delete; last drawing layer can't be deleted). `layers/import.ts` file picker,
+    image downscale to 2048 px (SVG kept), pdf.js lazy-loaded with its worker via `?url`; PDF page
+    picker renders thumbnails one by one. Workbox precaches `.mjs` too (pdf worker ~1.3 MB);
+    the server in deliverable 9 must serve `.mjs` as `text/javascript`.
   - `storage/db.ts` IndexedDB `myfonts` v1: stores `projects` (id), `glyphs` ([projectId, char], index
     `byProject`), `settings` (key). `storage/projects.ts` CRUD; delete/duplicate carry glyphs.
   - `assets/icon-source.png` original icon. `scripts/generate-icons.ts` (`npm run icons`) rebuilds the "Aa" mark as vector
@@ -75,7 +88,7 @@ Read this file instead of the original spec. Keep it up to date after every deli
 2. [x] Icon generation and manifest (v0.2.0)
 3. [x] App shell, Apple navigation, appearance setting, project library (v0.3.0)
 4. [x] Glyph grid and all four drawing tools with Pencil support (v0.4.0)
-5. [ ] Layers and reference import (images, PDF)
+5. [x] Layers and reference import (images, PDF) (v0.5.0)
 6. [ ] Typing preview and screenshot
 7. [ ] Export TTF/OTF with metadata and kerning
 8. [ ] Local storage, Export Backup, sync PIN flow

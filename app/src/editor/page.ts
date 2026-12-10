@@ -2,7 +2,7 @@
 // glyph, and a menu for width, Mark as Done and Clear. Saves automatically.
 
 import { GLYPH_SET, type Project } from '../library/model.ts';
-import { getGlyph, putGlyph } from '../storage/index.ts';
+import { getGlyph, getImage, putGlyph, putImage } from '../storage/index.ts';
 import { h } from '../ui/dom.ts';
 import { icon, type IconName } from '../ui/icons.ts';
 import { barButton, type PageHandle, type PageSpec } from '../ui/nav.ts';
@@ -12,6 +12,10 @@ import { boundsOf, flatten } from './geometry.ts';
 import { BrushTool, MonolineTool, PenTool, SelectTool, type EditorDoc, type Selection } from './tools.ts';
 import { openTraceSheet } from './trace-sheet.ts';
 import { emptyGlyph, glyphStatus, hasShapes, type Glyph } from './types.ts';
+import { makeId } from '../library/model.ts';
+import { baseName, loadImage, pickFile, pickPdfPage, prepareImage, type PreparedImage } from '../layers/import.ts';
+import { drawingLayers, exportShapes, findLayer, newReferenceLayer } from '../layers/model.ts';
+import { LayerPanel } from '../layers/panel.ts';
 
 type ToolName = 'select' | 'pen' | 'brush' | 'monoline';
 const TOOL_KEY = 'myfonts.tool';
@@ -25,8 +29,8 @@ export const GLYPH_SAVED = 'myfonts:glyph-saved';
 export const glyphTitle = (char: string): string => (char === ' ' ? 'Space' : char);
 
 /** Snapshot of the editable parts of a glyph, for undo/redo. */
-type Snapshot = Pick<Glyph, 'contours' | 'strokes' | 'advanceWidth'>;
-const snapshot = (g: Glyph): Snapshot => structuredClone({ contours: g.contours, strokes: g.strokes, advanceWidth: g.advanceWidth });
+type Snapshot = Pick<Glyph, 'layers' | 'activeLayerId' | 'advanceWidth'>;
+const snapshot = (g: Glyph): Snapshot => structuredClone({ layers: g.layers, activeLayerId: g.activeLayerId, advanceWidth: g.advanceWidth });
 
 export function countDrawn(all: readonly Glyph[]): number {
   return all.filter((g) => hasShapes(g)).length;
@@ -62,7 +66,7 @@ export function glyphEditorPage(project: Project, startIndex: number): PageSpec 
   };
 
   const roundAll = (g: Glyph): void => {
-    for (const list of [...g.contours.map((c) => c.nodes), ...g.strokes.map((s) => s.nodes)]) {
+    for (const list of drawingLayers(g).flatMap((l) => [...l.contours.map((c) => c.nodes), ...l.strokes.map((s) => s.nodes)])) {
       for (const n of list) for (const k of ['x', 'y', 'ix', 'iy', 'ox', 'oy'] as const) n[k] = Math.round(n[k]);
     }
   };
@@ -74,6 +78,22 @@ export function glyphEditorPage(project: Project, startIndex: number): PageSpec 
     project,
     get width() {
       return Math.round(project.unitsPerEm * widthRatio);
+    },
+    /** Active layer when it is a visible, unlocked drawing layer. */
+    get shapes() {
+      const l = findLayer(glyph, glyph.activeLayerId);
+      return l?.kind === 'drawing' && l.visible && !l.locked ? l : null;
+    },
+    get reference() {
+      const l = findLayer(glyph, glyph.activeLayerId);
+      return l?.kind === 'reference' && l.visible && !l.locked ? l : null;
+    },
+    blocked() {
+      const l = findLayer(glyph, glyph.activeLayerId);
+      const why = !l ? 'Add a drawing layer to draw.' : l.kind === 'reference' ? `“${l.name}” is a reference layer. Choose a drawing layer to draw.` : !l.visible ? `“${l.name}” is hidden. Show it to draw.` : `“${l.name}” is locked. Unlock it to draw.`;
+      flash(why);
+      if (!layerPanel.open) layerPanel.toggle();
+      layersBtn.classList.add('on');
     },
     selection: null,
     commit(mutate) {
@@ -101,8 +121,8 @@ export function glyphEditorPage(project: Project, startIndex: number): PageSpec 
     redoStack = [];
   };
   const restore = (s: Snapshot): void => {
-    glyph.contours = s.contours;
-    glyph.strokes = s.strokes;
+    glyph.layers = s.layers;
+    glyph.activeLayerId = s.activeLayerId;
     glyph.advanceWidth = s.advanceWidth;
     doc.selection = null;
     afterChange();
@@ -122,9 +142,88 @@ export function glyphEditorPage(project: Project, startIndex: number): PageSpec 
   const afterChange = (): void => {
     if (!hasShapes(glyph)) glyph.complete = false;
     scheduleSave();
+    void loadImages();
     updateChrome();
+    layerPanel.render();
     view.requestDraw();
   };
+
+  /** Decode any reference images the view doesn't have yet. */
+  async function loadImages(): Promise<void> {
+    for (const l of glyph.layers) {
+      if (l.kind !== 'reference' || view.images.has(l.imageId)) continue;
+      const blob = await getImage(project.id, l.imageId);
+      if (!blob) continue;
+      try {
+        view.images.set(l.imageId, await loadImage(blob));
+        view.requestDraw();
+      } catch {
+        // Undecodable image: the layer stays empty.
+      }
+    }
+  }
+
+  // ---- transient hint above the canvas
+  const flashEl = h('div', { class: 'editor-flash', attrs: { role: 'status' } });
+  flashEl.hidden = true;
+  let flashTimer = 0;
+  function flash(text: string): void {
+    flashEl.textContent = text;
+    flashEl.hidden = false;
+    window.clearTimeout(flashTimer);
+    flashTimer = window.setTimeout(() => {
+      flashEl.hidden = true;
+    }, 2600);
+  }
+
+  // ---- layers
+  async function addReference(img: PreparedImage, name: string): Promise<void> {
+    const imageId = makeId();
+    await putImage(project.id, imageId, img.blob);
+    view.images.set(imageId, await loadImage(img.blob));
+    const layer = newReferenceLayer(name, imageId, img.width, img.height, project, glyph.advanceWidth);
+    doc.commit((g) => {
+      // References go to the bottom so ink stays on top.
+      g.layers.unshift(layer);
+      g.activeLayerId = layer.id;
+    });
+  }
+  const layerPanel = new LayerPanel({
+    get glyph() {
+      return glyph;
+    },
+    setActive(id) {
+      glyph.activeLayerId = id;
+      doc.selection = null;
+      scheduleSave();
+      updateChrome();
+      layerPanel.render();
+      view.requestDraw();
+    },
+    commit: (m) => doc.commit(m),
+    beginChange: () => doc.beginChange(),
+    changed: (final) => doc.changed(final),
+    importImage: () =>
+      void (async () => {
+        const file = await pickFile('image/png,image/jpeg,image/svg+xml,image/*');
+        if (!file) return;
+        try {
+          await addReference(await prepareImage(file), baseName(file.name));
+        } catch (err) {
+          flash(err instanceof Error ? err.message : 'This image could not be opened.');
+        }
+      })(),
+    importPdf: () =>
+      void (async () => {
+        const file = await pickFile('application/pdf,.pdf');
+        if (!file) return;
+        try {
+          await pickPdfPage(file, (img, n) => void addReference(img, `${baseName(file.name)} p.${n}`));
+        } catch {
+          flash('This PDF could not be opened.');
+        }
+      })(),
+  });
 
   // ---- tools
   const tools: Record<ToolName, Tool> = {
@@ -161,7 +260,7 @@ export function glyphEditorPage(project: Project, startIndex: number): PageSpec 
     localStorage.setItem(WIDTH_KEY, String(widthRatio));
     const sel = doc.selection;
     if (sel?.kind === 'stroke') {
-      const s = glyph.strokes[sel.index];
+      const s = doc.shapes?.strokes[sel.index];
       if (s) {
         s.width = doc.width;
         view.requestDraw();
@@ -189,7 +288,11 @@ export function glyphEditorPage(project: Project, startIndex: number): PageSpec 
     deleteBtn,
     nextBtn,
   );
-  const content = h('div', { class: 'editor' }, host, toolbar, pencilHint);
+  const content = h('div', { class: 'editor' }, host, toolbar, pencilHint, flashEl, layerPanel.el);
+  const layersBtn = barButton(icon('layers', 24), 'Layers', () => {
+    layerPanel.toggle();
+    layersBtn.classList.toggle('on', layerPanel.open);
+  });
 
   const undoBtn = barButton(icon('undo', 22), 'Undo', () => undo());
   const redoBtn = barButton(icon('redo', 22), 'Redo', () => redo());
@@ -198,7 +301,7 @@ export function glyphEditorPage(project: Project, startIndex: number): PageSpec 
     showMenu(btn, [
       { label: 'Set Width…', icon: 'pencil', action: () => void setWidth() },
       { label: 'Fit Width to Drawing', icon: 'duplicate', action: () => fitWidth() },
-      { label: 'Clear Glyph', icon: 'trash', destructive: true, action: () => void clear() },
+      { label: 'Clear Layer', icon: 'trash', destructive: true, action: () => void clear() },
     ]),
   );
 
@@ -206,7 +309,7 @@ export function glyphEditorPage(project: Project, startIndex: number): PageSpec 
     for (const [name, btn] of Object.entries(toolButtons)) btn.classList.toggle('active', name === current);
     widthGroup.hidden = !(current === 'brush' || current === 'monoline' || doc.selection?.kind === 'stroke');
     if (doc.selection?.kind === 'stroke') {
-      const s = glyph.strokes[doc.selection.index];
+      const s = doc.shapes?.strokes[doc.selection.index];
       if (s) widthSlider.value = String(s.width / project.unitsPerEm);
     } else widthSlider.value = String(widthRatio);
     const px = Math.max(4, Math.min(28, Number(widthSlider.value) * 90));
@@ -226,8 +329,10 @@ export function glyphEditorPage(project: Project, startIndex: number): PageSpec 
   function deleteSelection(): void {
     const sel = doc.selection;
     if (!sel) return;
+    const g = doc.shapes;
     doc.selection = null;
-    doc.commit((g) => {
+    if (!g) return;
+    doc.commit(() => {
       if (sel.kind === 'contour') g.contours.splice(sel.index, 1);
       else g.strokes.splice(sel.index, 1);
     });
@@ -251,14 +356,15 @@ export function glyphEditorPage(project: Project, startIndex: number): PageSpec 
 
   /** Side bearings of 5% em on each side; the drawing is shifted so its left edge sits at the bearing. */
   function fitWidth(): void {
-    const pts = [...glyph.contours.flatMap((c) => flatten(c.nodes, true, 8))];
-    const strokePts = glyph.strokes.flatMap((s) => flatten(s.nodes, false, 8).flatMap((p) => [{ x: p.x - s.width / 2, y: p.y }, { x: p.x + s.width / 2, y: p.y }]));
+    const ink = exportShapes(glyph);
+    const pts = [...ink.contours.flatMap((c) => flatten(c.nodes, true, 8))];
+    const strokePts = ink.strokes.flatMap((s) => flatten(s.nodes, false, 8).flatMap((p) => [{ x: p.x - s.width / 2, y: p.y }, { x: p.x + s.width / 2, y: p.y }]));
     const b = boundsOf([...pts, ...strokePts]);
     if (!b) return;
     const lsb = Math.round(project.unitsPerEm * 0.05);
     const dx = Math.round(lsb - b.minX);
     doc.commit((g) => {
-      for (const list of [...g.contours.map((c) => c.nodes), ...g.strokes.map((s) => s.nodes)]) {
+      for (const list of drawingLayers(g).flatMap((l) => [...l.contours.map((c) => c.nodes), ...l.strokes.map((s) => s.nodes)])) {
         for (const n of list) {
           n.x += dx;
           n.ix += dx;
@@ -270,22 +376,34 @@ export function glyphEditorPage(project: Project, startIndex: number): PageSpec 
     view.fit();
   }
 
+  /** Clear the active drawing layer's shapes. */
   async function clear(): Promise<void> {
-    if (!hasShapes(glyph)) return;
-    if (!(await confirmDestructive(`Clear “${glyphTitle(glyph.char)}”?`, 'All shapes in this glyph will be removed. You can undo this.', 'Clear'))) return;
+    const layer = doc.shapes;
+    if (!layer) {
+      doc.blocked();
+      return;
+    }
+    if (!layer.contours.length && !layer.strokes.length) return;
+    if (!(await confirmDestructive(`Clear “${layer.name}”?`, 'All shapes on this layer will be removed. You can undo this.', 'Clear'))) return;
     doc.selection = null;
-    doc.commit((g) => {
-      g.contours = [];
-      g.strokes = [];
+    doc.commit(() => {
+      layer.contours = [];
+      layer.strokes = [];
     });
   }
 
   function trace(): void {
     if (current === 'pen') (tools.pen as PenTool).finish();
+    if (!doc.shapes) {
+      doc.blocked();
+      return;
+    }
     openTraceSheet(project, (r) => {
       const wasEmpty = !hasShapes(glyph);
+      const layer = doc.shapes;
+      if (!layer) return;
       doc.commit((g) => {
-        g.contours.push(...r.contours);
+        layer.contours.push(...r.contours);
         if (wasEmpty) g.advanceWidth = r.advanceWidth;
       });
       if (wasEmpty) view.fit();
@@ -298,6 +416,8 @@ export function glyphEditorPage(project: Project, startIndex: number): PageSpec 
     const char = GLYPH_SET[i] ?? 'A';
     glyph = (await getGlyph(project.id, char)) ?? emptyGlyph(project.id, char, project.unitsPerEm);
     view.glyph = glyph;
+    void loadImages();
+    layerPanel.render();
     undoStack = [];
     redoStack = [];
     doc.selection = null;
@@ -342,7 +462,7 @@ export function glyphEditorPage(project: Project, startIndex: number): PageSpec 
     title: glyphTitle(GLYPH_SET[index] ?? 'A'),
     content,
     fullBleed: true,
-    trailing: [undoBtn, redoBtn, doneBtn, moreBtn],
+    trailing: [undoBtn, redoBtn, layersBtn, doneBtn, moreBtn],
     onMount: (hd) => {
       handle = hd;
       void load(index);

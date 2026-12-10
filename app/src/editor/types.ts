@@ -7,6 +7,8 @@
 // which is a straight line when both handles sit on their nodes. One uniform
 // representation keeps the drawing math, editing and export simple.
 
+import { newDrawingLayer, type Layer } from '../layers/model.ts';
+
 export interface Pt {
   x: number;
   y: number;
@@ -40,12 +42,20 @@ export interface Stroke {
 
 export type GlyphStatus = 'empty' | 'progress' | 'complete';
 
+/** The shapes of one drawing layer. */
+export interface Shapes {
+  contours: Contour[];
+  strokes: Stroke[];
+}
+
 export interface Glyph {
   projectId: string;
   char: string;
   advanceWidth: number;
-  contours: Contour[];
-  strokes: Stroke[];
+  /** Bottom to top. Drawing layers hold shapes; reference layers hold images (layers/model.ts). */
+  layers: Layer[];
+  /** The layer tools act on. */
+  activeLayerId: string;
   /** Set by the user ("Mark as Done"); a glyph with no shapes is always empty. */
   complete: boolean;
   updatedAt: number;
@@ -56,20 +66,22 @@ export function node(x: number, y: number, smooth = false): PathNode {
 }
 
 export function emptyGlyph(projectId: string, char: string, unitsPerEm: number): Glyph {
+  const layer = newDrawingLayer('Drawing 1');
   return {
     projectId,
     char,
     // Space is narrower; everything else starts at a typical 60% of the em.
     advanceWidth: Math.round(unitsPerEm * (char === ' ' ? 0.25 : 0.6)),
-    contours: [],
-    strokes: [],
+    layers: [layer],
+    activeLayerId: layer.id,
     complete: false,
     updatedAt: 0,
   };
 }
 
-export function hasShapes(g: Pick<Glyph, 'contours' | 'strokes'>): boolean {
-  return g.contours.length > 0 || g.strokes.length > 0;
+/** True when any drawing layer (shown or hidden) has a shape. */
+export function hasShapes(g: Pick<Glyph, 'layers'>): boolean {
+  return g.layers.some((l) => l.kind === 'drawing' && (l.contours.length > 0 || l.strokes.length > 0));
 }
 
 export function glyphStatus(g: Glyph | undefined): GlyphStatus {

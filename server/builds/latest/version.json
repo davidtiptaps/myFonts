@@ -1,4 +1,4 @@
 {
-  "version": "0.4.0",
-  "notes": "Glyph grid with status, glyph editor with metric guides, and four drawing tools: Brush (pressure and tilt), Pen (Bezier), Monoline and Trace Image."
+  "version": "0.5.0",
+  "notes": "Layers: drawing and reference layers with a layer panel (add, delete, duplicate, reorder, show/hide, lock, rename, opacity). Import reference images (PNG, JPG, SVG) and PDF pages."
 }

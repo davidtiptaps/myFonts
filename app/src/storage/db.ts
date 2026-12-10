@@ -2,10 +2,11 @@
 //   projects  keyPath "id"                    project metadata (library list)
 //   glyphs    keyPath ["projectId", "char"]   glyph outlines, index "byProject"
 //   settings  keyPath "key"                   small key/value records
+//   images    keyPath ["projectId", "id"]     reference image blobs, index "byProject" (v2)
 // Bump DB_VERSION and extend upgrade() for schema changes; never drop user data.
 
 const DB_NAME = 'myfonts';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 
 let dbPromise: Promise<IDBDatabase> | null = null;
 
@@ -37,6 +38,10 @@ function upgrade(db: IDBDatabase, _tx: IDBTransaction | null): void {
     glyphs.createIndex('byProject', 'projectId');
   }
   if (!db.objectStoreNames.contains('settings')) db.createObjectStore('settings', { keyPath: 'key' });
+  if (!db.objectStoreNames.contains('images')) {
+    const images = db.createObjectStore('images', { keyPath: ['projectId', 'id'] });
+    images.createIndex('byProject', 'projectId');
+  }
 }
 
 export function request<T>(req: IDBRequest<T>): Promise<T> {

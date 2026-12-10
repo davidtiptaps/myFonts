@@ -2,3 +2,4 @@
 export { openDb, requestPersistence, isPersisted } from './db.ts';
 export { listProjects, getProject, putProject, deleteProject, duplicateProject } from './projects.ts';
 export { listGlyphs, getGlyph, putGlyph } from './glyphs.ts';
+export { putImage, getImage } from './images.ts';

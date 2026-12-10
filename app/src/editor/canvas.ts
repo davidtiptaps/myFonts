@@ -10,7 +10,7 @@
 //  • Mouse wheel / trackpad zooms around the cursor.
 
 import type { Project } from '../library/model.ts';
-import { drawInk } from './render.ts';
+import { drawLayers } from './render.ts';
 import type { Glyph, Pt } from './types.ts';
 
 export interface ToolEvent {
@@ -57,6 +57,8 @@ export class EditorView {
   tx = 0;
   ty = 0;
   tool: Tool | null = null;
+  /** Decoded reference images by image id (filled by the editor page). */
+  readonly images = new Map<string, CanvasImageSource>();
   glyph: Glyph;
   private penDown = false;
   private drawingPointer: number | null = null;
@@ -142,7 +144,7 @@ export class EditorView {
     // Ink in font units: scale with a y flip.
     ctx.save();
     ctx.setTransform(dpr * this.scale, 0, 0, -dpr * this.scale, dpr * this.tx, dpr * this.ty);
-    drawInk(ctx, this.glyph, ink);
+    drawLayers(ctx, this.glyph, ink, (id) => this.images.get(id));
     ctx.restore();
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     this.tool?.drawOverlay(ctx, this);
