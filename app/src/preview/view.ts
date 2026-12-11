@@ -334,7 +334,7 @@ export function previewPage(project: Project): PageSpec {
     // Share sheet where available (Save Image, AirDrop, Messages…); otherwise a plain download.
     if (typeof navigator.canShare === 'function' && navigator.canShare({ files: [file] })) {
       try {
-        await navigator.share({ files: [file], title: name });
+        await navigator.share({ files: [file] });
         return;
       } catch (err) {
         if (err instanceof DOMException && err.name === 'AbortError') return; // user closed the sheet

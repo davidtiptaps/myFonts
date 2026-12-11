@@ -9,15 +9,15 @@ import { barButton, type PageHandle, type PageSpec } from '../ui/nav.ts';
 import { confirmDestructive, promptText, showAlert, showMenu } from '../ui/overlay.ts';
 import { EditorView, type Tool } from './canvas.ts';
 import { boundsOf, flatten } from './geometry.ts';
-import { BrushTool, MonolineTool, PenTool, SelectTool, type EditorDoc, type Selection } from './tools.ts';
+import { BrushTool, EraserTool, MonolineTool, PenTool, SelectTool, type EditorDoc, type Selection } from './tools.ts';
 import { openTraceSheet } from './trace-sheet.ts';
-import { emptyGlyph, glyphStatus, hasShapes, type Glyph } from './types.ts';
+import { emptyGlyph, glyphStatus, hasShapes, type Glyph, type Stroke } from './types.ts';
 import { makeId } from '../library/model.ts';
 import { baseName, loadImage, pickFile, pickPdfPage, prepareImage, type PreparedImage } from '../layers/import.ts';
-import { drawingLayers, exportShapes, findLayer, newReferenceLayer } from '../layers/model.ts';
+import { drawingLayers, exportShapes, findLayer, newReferenceLayer, type ReferenceLayer } from '../layers/model.ts';
 import { LayerPanel } from '../layers/panel.ts';
 
-type ToolName = 'select' | 'pen' | 'brush' | 'monoline';
+type ToolName = 'select' | 'pen' | 'brush' | 'monoline' | 'eraser';
 const TOOL_KEY = 'myfonts.tool';
 const WIDTH_KEY = 'myfonts.brushWidth';
 const SAVE_DELAY_MS = 400;
@@ -111,7 +111,8 @@ export function glyphEditorPage(project: Project, startIndex: number): PageSpec 
       if (!layerPanel.open) layerPanel.toggle();
       layersBtn.classList.add('on');
     },
-    selection: null,
+    selection: [],
+    editPoints: false,
     commit(mutate) {
       pushUndo();
       mutate(glyph);
@@ -140,7 +141,7 @@ export function glyphEditorPage(project: Project, startIndex: number): PageSpec 
     glyph.layers = s.layers;
     glyph.activeLayerId = s.activeLayerId;
     glyph.advanceWidth = s.advanceWidth;
-    doc.selection = null;
+    doc.selection = [];
     afterChange();
   };
   const undo = (): void => {
@@ -193,11 +194,12 @@ export function glyphEditorPage(project: Project, startIndex: number): PageSpec 
   }
 
   // ---- layers
-  async function addReference(img: PreparedImage, name: string): Promise<void> {
+  async function addReference(img: PreparedImage, name: string, unlocked = false): Promise<void> {
     const imageId = makeId();
     await putImage(project.id, imageId, img.blob);
     view.images.set(imageId, await loadImage(img.blob));
     const layer = newReferenceLayer(name, imageId, img.width, img.height, project, glyph.advanceWidth);
+    if (unlocked) layer.locked = false;
     doc.commit((g) => {
       // References go to the bottom so ink stays on top.
       g.layers.unshift(layer);
@@ -210,7 +212,7 @@ export function glyphEditorPage(project: Project, startIndex: number): PageSpec 
     },
     setActive(id) {
       glyph.activeLayerId = id;
-      doc.selection = null;
+      doc.selection = [];
       scheduleSave();
       updateChrome();
       layerPanel.render();
@@ -247,15 +249,17 @@ export function glyphEditorPage(project: Project, startIndex: number): PageSpec 
     pen: new PenTool(doc).bind(view),
     brush: new BrushTool(doc).bind(view),
     monoline: new MonolineTool(doc).bind(view),
+    eraser: new EraserTool(doc),
   };
   const storedTool = localStorage.getItem(TOOL_KEY);
-  let current: ToolName = storedTool === 'select' || storedTool === 'pen' || storedTool === 'monoline' ? storedTool : 'brush';
+  let current: ToolName = storedTool === 'select' || storedTool === 'pen' || storedTool === 'monoline' || storedTool === 'eraser' ? storedTool : 'brush';
   const setTool = (name: ToolName): void => {
     if (current === 'pen') (tools.pen as PenTool).finish();
     current = name;
     localStorage.setItem(TOOL_KEY, name);
     view.tool = tools[name];
-    if (name !== 'select') doc.selection = null;
+    if (name !== 'select') doc.selection = [];
+    doc.editPoints = false;
     updateChrome();
     view.requestDraw();
   };
@@ -268,29 +272,51 @@ export function glyphEditorPage(project: Project, startIndex: number): PageSpec 
     pen: toolBtn('pen', 'penTool', 'Pen'),
     brush: toolBtn('brush', 'brush', 'Brush'),
     monoline: toolBtn('monoline', 'monoline', 'Monoline'),
+    eraser: toolBtn('eraser', 'eraser', 'Eraser'),
   };
-  const traceBtn = h('button', { class: 'tool-btn', attrs: { 'aria-label': 'Trace Image', title: 'Trace Image' }, on: { click: () => trace() } }, icon('photo', 24));
-  const widthSlider = h('input', { class: 'width-slider', attrs: { type: 'range', min: '0.01', max: '0.3', step: '0.005', 'aria-label': 'Stroke width', value: String(widthRatio) } });
+  const imageBtn = h('button', { class: 'tool-btn', attrs: { 'aria-label': 'Add Image', title: 'Add Image' }, on: { click: () => addImage() } }, icon('photo', 24));
+  // Stroke width slider. 0..1 maps to a width ratio with a squared curve so thin widths are easy to hit.
+  const ratioOf = (v: number): number => Math.round((0.005 + 0.295 * v * v) * 1000) / 1000;
+  const posOf = (ratio: number): number => Math.sqrt(Math.max(0, ratio - 0.005) / 0.295);
+  const widthSlider = h('input', { class: 'width-slider', attrs: { type: 'range', min: '0', max: '1', step: '0.01', 'aria-label': 'Stroke width', value: String(posOf(widthRatio)) } });
+  const widthValue = h('span', { class: 'width-value' });
+  /** Selected monoline strokes: the slider edits these instead of the default width. */
+  const selectedStrokes = (): Stroke[] => {
+    const g = doc.shapes;
+    return g ? doc.selection.flatMap((s) => (s.kind === 'stroke' && g.strokes[s.index] ? [g.strokes[s.index] as Stroke] : [])) : [];
+  };
+  const editingStrokes = (): boolean => current === 'select' && selectedStrokes().length > 0;
   widthSlider.addEventListener('input', () => {
-    widthRatio = Number(widthSlider.value);
-    localStorage.setItem(WIDTH_KEY, String(widthRatio));
-    const sel = doc.selection;
-    if (sel?.kind === 'stroke') {
-      const s = doc.shapes?.strokes[sel.index];
-      if (s) {
-        s.width = doc.width;
-        view.requestDraw();
-      }
+    const ratio = ratioOf(Number(widthSlider.value));
+    if (editingStrokes()) {
+      for (const s of selectedStrokes()) s.width = Math.round(project.unitsPerEm * ratio);
+      view.requestDraw();
+    } else {
+      widthRatio = ratio;
+      localStorage.setItem(WIDTH_KEY, String(widthRatio));
     }
+    showWidth();
   });
   widthSlider.addEventListener('pointerdown', () => {
-    if (doc.selection?.kind === 'stroke') doc.beginChange();
+    if (editingStrokes()) doc.beginChange();
   });
   widthSlider.addEventListener('change', () => {
-    if (doc.selection?.kind === 'stroke') afterChange();
+    if (editingStrokes()) afterChange();
   });
   const widthDot = h('span', { class: 'width-dot' });
-  const widthGroup = h('div', { class: 'tool-group width-group' }, widthDot, widthSlider);
+  /** Dot and number show the real width (font units); the dot is the tip's size on screen. */
+  function showWidth(): void {
+    const ratio = ratioOf(Number(widthSlider.value));
+    widthValue.textContent = String(Math.round(project.unitsPerEm * ratio));
+    const px = Math.max(3, Math.min(30, project.unitsPerEm * ratio * view.scale));
+    widthDot.style.width = widthDot.style.height = `${px}px`;
+  }
+  const widthGroup = h('div', { class: 'tool-group width-group' }, widthDot, widthSlider, widthValue);
+  const editPointsBtn = h('button', { class: 'tool-btn', attrs: { 'aria-label': 'Edit Points', title: 'Edit Points' }, on: { click: () => {
+    doc.editPoints = !doc.editPoints;
+    updateChrome();
+    view.requestDraw();
+  } } }, icon('nodes', 22));
   const deleteBtn = h('button', { class: 'tool-btn', attrs: { 'aria-label': 'Delete Shape', title: 'Delete Shape' }, on: { click: () => deleteSelection() } }, icon('trash', 22));
   const prevBtn = h('button', { class: 'tool-btn', attrs: { 'aria-label': 'Previous Glyph' }, on: { click: () => void go(-1) } }, icon('chevronLeft', 22));
   const nextBtn = h('button', { class: 'tool-btn', attrs: { 'aria-label': 'Next Glyph' }, on: { click: () => void go(1) } }, icon('chevronRight', 22));
@@ -299,8 +325,9 @@ export function glyphEditorPage(project: Project, startIndex: number): PageSpec 
     'div',
     { class: 'tool-bar' },
     prevBtn,
-    h('div', { class: 'tool-group' }, toolButtons.select, toolButtons.pen, toolButtons.brush, toolButtons.monoline, traceBtn),
+    h('div', { class: 'tool-group' }, toolButtons.select, toolButtons.pen, toolButtons.brush, toolButtons.monoline, toolButtons.eraser, imageBtn),
     widthGroup,
+    editPointsBtn,
     deleteBtn,
     nextBtn,
   );
@@ -317,20 +344,23 @@ export function glyphEditorPage(project: Project, startIndex: number): PageSpec 
     showMenu(btn, [
       { label: 'Set Width…', icon: 'pencil', action: () => void setWidth() },
       { label: 'Fit Width to Drawing', icon: 'duplicate', action: () => fitWidth() },
+      { label: 'Trace Image to Outline…', icon: 'photo', action: () => traceToOutline() },
       { label: 'Clear Layer', icon: 'trash', destructive: true, action: () => void clear() },
     ]),
   );
 
   function updateChrome(): void {
     for (const [name, btn] of Object.entries(toolButtons)) btn.classList.toggle('active', name === current);
-    widthGroup.hidden = !(current === 'brush' || current === 'monoline' || doc.selection?.kind === 'stroke');
-    if (doc.selection?.kind === 'stroke') {
-      const s = doc.shapes?.strokes[doc.selection.index];
-      if (s) widthSlider.value = String(s.width / project.unitsPerEm);
-    } else widthSlider.value = String(widthRatio);
-    const px = Math.max(4, Math.min(28, Number(widthSlider.value) * 90));
-    widthDot.style.width = widthDot.style.height = `${px}px`;
-    deleteBtn.hidden = doc.selection === null;
+    if (current !== 'select') doc.editPoints = false;
+    const strokes = current === 'select' ? selectedStrokes() : [];
+    // The bar never changes size (buttons would jump under the finger): unavailable controls are dimmed.
+    widthSlider.disabled = false;
+    const shown = strokes[0] ? strokes[0].width / project.unitsPerEm : widthRatio;
+    widthSlider.value = String(posOf(shown));
+    showWidth();
+    editPointsBtn.disabled = !(current === 'select' && doc.selection.length === 1);
+    editPointsBtn.classList.toggle('active', doc.editPoints);
+    deleteBtn.disabled = doc.selection.length === 0;
     undoBtn.disabled = undoStack.length === 0;
     redoBtn.disabled = redoStack.length === 0;
     const status = glyphStatus(glyph);
@@ -343,14 +373,14 @@ export function glyphEditorPage(project: Project, startIndex: number): PageSpec 
   }
 
   function deleteSelection(): void {
-    const sel = doc.selection;
-    if (!sel) return;
+    const sel = [...doc.selection];
+    if (!sel.length) return;
     const g = doc.shapes;
-    doc.selection = null;
+    doc.selection = [];
     if (!g) return;
     doc.commit(() => {
-      if (sel.kind === 'contour') g.contours.splice(sel.index, 1);
-      else g.strokes.splice(sel.index, 1);
+      g.contours = g.contours.filter((_, i) => !sel.some((s) => s.kind === 'contour' && s.index === i));
+      g.strokes = g.strokes.filter((_, i) => !sel.some((s) => s.kind === 'stroke' && s.index === i));
     });
   }
 
@@ -401,28 +431,50 @@ export function glyphEditorPage(project: Project, startIndex: number): PageSpec 
     }
     if (!layer.contours.length && !layer.strokes.length) return;
     if (!(await confirmDestructive(`Clear “${layer.name}”?`, 'All shapes on this layer will be removed. You can undo this.', 'Clear'))) return;
-    doc.selection = null;
+    doc.selection = [];
     doc.commit(() => {
       layer.contours = [];
       layer.strokes = [];
     });
   }
 
-  function trace(): void {
+  /** Add Image: keep the whole picture as a reference layer you can move, resize and fade. */
+  async function addImage(): Promise<void> {
     if (current === 'pen') (tools.pen as PenTool).finish();
-    if (!doc.shapes) {
+    const file = await pickFile('image/png,image/jpeg,image/svg+xml,image/*');
+    if (!file) return;
+    try {
+      await addReference(await prepareImage(file), baseName(file.name), true);
+      setTool('select');
+      if (!layerPanel.open) layerPanel.toggle();
+      layersBtn.classList.toggle('on', layerPanel.open);
+      flash('Drag the image to move it, drag a corner to resize. Opacity is in Layers. Pick a drawing layer to draw over it.');
+    } catch (err) {
+      flash(err instanceof Error ? err.message : 'This image could not be opened.');
+    }
+  }
+
+  /** Optional: vectorize the active (or first) reference image into the drawing layer, where it sits. */
+  function traceToOutline(): void {
+    if (current === 'pen') (tools.pen as PenTool).finish();
+    const active = findLayer(glyph, glyph.activeLayerId);
+    const ref = active?.kind === 'reference' ? active : glyph.layers.find((l): l is ReferenceLayer => l.kind === 'reference');
+    const img = ref ? view.images.get(ref.imageId) : undefined;
+    if (!ref || !img) {
+      flash('Add an image first (the picture button), then trace it.');
+      return;
+    }
+    const target = doc.shapes ?? drawingLayers(glyph).find((l) => l.visible && !l.locked);
+    if (!target) {
       doc.blocked();
       return;
     }
-    openTraceSheet(project, (r) => {
-      const wasEmpty = !hasShapes(glyph);
-      const layer = doc.shapes;
-      if (!layer) return;
-      doc.commit((g) => {
-        layer.contours.push(...r.contours);
-        if (wasEmpty) g.advanceWidth = r.advanceWidth;
+    openTraceSheet(img, ref, (contours) => {
+      doc.commit(() => {
+        target.contours.push(...contours);
+        glyph.activeLayerId = target.id;
+        doc.selection = [];
       });
-      if (wasEmpty) view.fit();
       setTool('select');
     });
   }
@@ -436,7 +488,7 @@ export function glyphEditorPage(project: Project, startIndex: number): PageSpec 
     layerPanel.render();
     undoStack = [];
     redoStack = [];
-    doc.selection = null;
+    doc.selection = [];
     handle?.setTitle(glyphTitle(char));
     view.fit();
     updateChrome();
@@ -458,9 +510,9 @@ export function glyphEditorPage(project: Project, startIndex: number): PageSpec 
       e.preventDefault();
       if (e.shiftKey) redo();
       else undo();
-    } else if ((e.key === 'Backspace' || e.key === 'Delete') && doc.selection) deleteSelection();
+    } else if ((e.key === 'Backspace' || e.key === 'Delete') && doc.selection.length) deleteSelection();
     else if (e.key === 'Enter' && current === 'pen') (tools.pen as PenTool).finish();
-    else if (!mod && (e.key === 'v' || e.key === 'p' || e.key === 'b' || e.key === 'm')) setTool(({ v: 'select', p: 'pen', b: 'brush', m: 'monoline' } as const)[e.key]);
+    else if (!mod && (e.key === 'v' || e.key === 'p' || e.key === 'b' || e.key === 'm' || e.key === 'e')) setTool(({ v: 'select', p: 'pen', b: 'brush', m: 'monoline', e: 'eraser' } as const)[e.key]);
   };
   document.addEventListener('keydown', onKey);
   // Save when the app goes to the background; iOS may kill it without warning.

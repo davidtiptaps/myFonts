@@ -33,8 +33,8 @@ Read this file instead of the original spec. Keep it up to date after every deli
     joins/caps), `freehandContour`, `monolineStroke`, `expandStroke` (use for export), `orient`;
     `trace.ts` threshold → pixel-edge loops → corner split + smoothing → fit, holes by nesting.
     `canvas.ts` EditorView (view transform, guides, Pencil rules: once a pen is seen fingers only
-    pan/pinch; touches ignored while pen down; coalesced events). `tools.ts` Select/Pen/Brush/Monoline;
-    `trace-sheet.ts`; `page.ts` editor page (undo/redo, auto-save 400 ms, fires `myfonts:glyph-saved`);
+    pan/pinch; touches ignored while pen down; coalesced events). `tools.ts` Select/Pen/Brush/Monoline/Eraser (Select: `doc.selection` is an array; drag a shape moves all selected, drag empty space = marquee, nodes/handles only in "Edit Points" mode `doc.editPoints`); `erase.ts` rasterizes touched shapes, cuts the sweep, re-traces (no clipping lib);
+    `trace-sheet.ts` optional "Trace Image to Outline" (glyph ⋯ menu) of a reference layer, placed where the image sits; the toolbar picture button adds an unlocked reference layer; `page.ts` editor page (undo/redo, auto-save 400 ms, fires `myfonts:glyph-saved`);
     `grid.ts` glyph grid. NavStack `fullBleed` pages have no large title and no edge swipe.
   - `storage/glyphs.ts` list/get/putGlyph (putGlyph also updates project glyphCount/updatedAt; reads run
     `normalizeGlyph`, which migrates v0.4 top-level contours/strokes into one drawing layer).
@@ -110,6 +110,9 @@ Read this file instead of the original spec. Keep it up to date after every deli
 - Server: `cd server; npm run build` then `npm start`, or double-click `start-server.bat`
 - Release (each change): build app, copy `app/dist/*` to `server/builds/latest/`, bump `version.json`
   (semver) and `app/package.json` version, commit, push.
+
+## Changelog
+- v1.1.0: iPad feedback — image = movable reference (trace optional), eraser, multi-select/move fix, width slider (squared scale, edits selected strokes only, bar never resizes), share sheet no longer sends title (iOS added a .txt).
 
 ## Deliverables (status)
 1. [x] Scaffold, CLAUDE.md, Git, first push (v0.1.0)

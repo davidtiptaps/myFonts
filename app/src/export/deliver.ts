@@ -10,7 +10,8 @@ export async function deliverFile(data: BlobPart, name: string, type: string): P
   const file = new File([blob], name, { type });
   if (typeof navigator.canShare === 'function' && navigator.canShare({ files: [file] })) {
     try {
-      await navigator.share({ files: [file], title: name });
+      // No title/text: iOS would add them to the share as an extra .txt file.
+      await navigator.share({ files: [file] });
       return 'shared';
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') return 'cancelled';

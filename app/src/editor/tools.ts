@@ -1,10 +1,11 @@
-// The four canvas tools: Select (edit nodes/handles, move shapes, drag the
+// The canvas tools: Select (edit nodes/handles, move shapes, drag the
 // advance width), Pen (Bezier), Brush (freehand) and Monoline. Bitmap trace
 // is a sheet (trace-sheet.ts), not a canvas tool.
 
 import type { Project } from '../library/model.ts';
 import type { EditorView, Tool, ToolEvent } from './canvas.ts';
-import { dist, distToSegment, flatten, pointInPolygon } from './geometry.ts';
+import { boundsOf, dist, distToSegment, flatten, pointInPolygon } from './geometry.ts';
+import { eraseFrom } from './erase.ts';
 import { freehandContour, monolineStroke, orient, outlinePolygon, smoothSamples, brushWidth, type InputSample } from './outline.ts';
 import type { DrawingLayer, ReferenceLayer } from '../layers/model.ts';
 import { node, translateNode, type Glyph, type PathNode, type Pt, type Shapes } from './types.ts';
@@ -26,7 +27,10 @@ export interface EditorDoc {
   blocked(): void;
   /** Stroke width in font units for Brush and Monoline. */
   readonly width: number;
-  selection: Selection | null;
+  /** Selected shapes of the active drawing layer. */
+  selection: Selection[];
+  /** Select tool shows and edits the nodes/handles of a single selected shape. */
+  editPoints: boolean;
   /** Record an undo step, then apply the change, save and redraw. */
   commit(mutate: (g: Glyph) => void): void;
   /** Record an undo step before a drag that mutates the glyph live. */
@@ -110,7 +114,8 @@ const bgColor = (view: EditorView): string => getComputedStyle(view.canvas).back
 type DragTarget =
   | { type: 'node'; sel: Selection; index: number }
   | { type: 'handle'; sel: Selection; index: number; which: 'in' | 'out' }
-  | { type: 'shape'; sel: Selection }
+  | { type: 'shape' }
+  | { type: 'marquee'; from: Pt; to: Pt }
   | { type: 'advance' }
   | { type: 'refMove' }
   | { type: 'refScale'; anchor: Pt };
@@ -123,12 +128,56 @@ const refCorners = (r: ReferenceLayer): Pt[] => [
   { x: r.x, y: r.y + r.height },
 ];
 
+const same = (a: Selection, b: Selection): boolean => a.kind === b.kind && a.index === b.index;
+
+/** Bounds of a shape in font units (strokes include half their width). */
+function shapeBounds(g: Shapes, s: Selection): { minX: number; minY: number; maxX: number; maxY: number } | null {
+  if (s.kind === 'contour') return boundsOf(flatten(g.contours[s.index]?.nodes ?? [], true, 8));
+  const st = g.strokes[s.index];
+  if (!st) return null;
+  const b = boundsOf(flatten(st.nodes, false, 8));
+  const m = st.width / 2;
+  return b && { minX: b.minX - m, minY: b.minY - m, maxX: b.maxX + m, maxY: b.maxY + m };
+}
+
+/**
+ * Select tool.
+ *  • Drag a shape to move it (all selected shapes move together); tap to select.
+ *  • Drag on empty space to draw a selection box around several shapes.
+ *  • "Edit Points" (a toolbar toggle) shows the nodes and handles of a single
+ *    selected shape. Points are only grabbed in that mode, so dragging a shape
+ *    never grabs one of its many curve points by accident.
+ */
 export class SelectTool implements Tool {
   private drag: DragTarget | null = null;
   private last: Pt = { x: 0, y: 0 };
   private moved = false;
+  private view: EditorView | null = null;
 
   constructor(private readonly doc: EditorDoc) {}
+
+  bind(view: EditorView): this {
+    this.view = view;
+    return this;
+  }
+
+  private shapeAt(p: Pt, view: EditorView): Selection | null {
+    const g = this.doc.shapes;
+    if (!g) return null;
+    for (let i = g.strokes.length - 1; i >= 0; i--) {
+      const s = g.strokes[i];
+      if (!s) continue;
+      const line = flatten(s.nodes, false, 12);
+      const tol = s.width / 2 + HIT_PX / view.scale;
+      const hitLine = line.length === 1 ? dist(line[0] as Pt, p) <= tol : line.some((q, k) => k > 0 && distToSegment(p, line[k - 1] as Pt, q) <= tol);
+      if (hitLine) return { kind: 'stroke', index: i };
+    }
+    for (let i = g.contours.length - 1; i >= 0; i--) {
+      const c = g.contours[i];
+      if (c && pointInPolygon(p, flatten(c.nodes, true, 10))) return { kind: 'contour', index: i };
+    }
+    return null;
+  }
 
   private hit(e: ToolEvent, view: EditorView): DragTarget | null {
     const near = (p: Pt): boolean => dist(view.toScreen(p), e.screen) <= HIT_PX;
@@ -143,38 +192,30 @@ export class SelectTool implements Tool {
     const g = this.doc.shapes;
     if (!g) return advanceHit ? { type: 'advance' } : null;
     const sel = this.doc.selection;
-    // 1. Handles and nodes of the selected shape.
-    if (sel) {
-      const nodes = nodesOf(g, sel) ?? [];
+    // 1. Handles and nodes, only in Edit Points mode with exactly one shape selected.
+    const only = sel.length === 1 ? sel[0] : undefined;
+    if (this.doc.editPoints && only) {
+      const nodes = nodesOf(g, only) ?? [];
       for (let i = 0; i < nodes.length; i++) {
         const n = nodes[i] as PathNode;
-        if ((n.ox !== n.x || n.oy !== n.y) && near({ x: n.ox, y: n.oy })) return { type: 'handle', sel, index: i, which: 'out' };
-        if ((n.ix !== n.x || n.iy !== n.y) && near({ x: n.ix, y: n.iy })) return { type: 'handle', sel, index: i, which: 'in' };
+        if ((n.ox !== n.x || n.oy !== n.y) && near({ x: n.ox, y: n.oy })) return { type: 'handle', sel: only, index: i, which: 'out' };
+        if ((n.ix !== n.x || n.iy !== n.y) && near({ x: n.ix, y: n.iy })) return { type: 'handle', sel: only, index: i, which: 'in' };
       }
-      for (let i = 0; i < nodes.length; i++) if (near(nodes[i] as PathNode)) return { type: 'node', sel, index: i };
+      for (let i = 0; i < nodes.length; i++) if (near(nodes[i] as PathNode)) return { type: 'node', sel: only, index: i };
     }
-    // 2. Any shape under the finger: strokes by distance to the centerline, contours by containment.
-    for (let i = g.strokes.length - 1; i >= 0; i--) {
-      const s = g.strokes[i];
-      if (!s) continue;
-      const line = flatten(s.nodes, false, 12);
-      const tol = s.width / 2 + HIT_PX / view.scale;
-      const hitLine = line.length === 1 ? dist(line[0] as Pt, e.p) <= tol : line.some((p, k) => k > 0 && distToSegment(e.p, line[k - 1] as Pt, p) <= tol);
-      if (hitLine) return { type: 'shape', sel: { kind: 'stroke', index: i } };
-    }
-    for (let i = g.contours.length - 1; i >= 0; i--) {
-      const c = g.contours[i];
-      if (c && pointInPolygon(e.p, flatten(c.nodes, true, 10))) return { type: 'shape', sel: { kind: 'contour', index: i } };
+    // 2. A shape under the finger.
+    const under = this.shapeAt(e.p, view);
+    if (under) {
+      if (!sel.some((s) => same(s, under))) {
+        this.doc.selection = [under];
+        this.doc.selectionChanged();
+      }
+      return { type: 'shape' };
     }
     // 3. The advance-width line.
-    return advanceHit ? { type: 'advance' } : null;
-  }
-
-  private view: EditorView | null = null;
-
-  bind(view: EditorView): this {
-    this.view = view;
-    return this;
+    if (advanceHit) return { type: 'advance' };
+    // 4. Empty space: a selection box.
+    return { type: 'marquee', from: e.p, to: e.p };
   }
 
   down(e: ToolEvent): void {
@@ -183,9 +224,8 @@ export class SelectTool implements Tool {
     this.drag = this.hit(e, view);
     this.last = e.p;
     this.moved = false;
-    const sel = this.drag && 'sel' in this.drag ? this.drag.sel : null;
-    if (this.drag?.type !== 'advance' && this.drag?.type !== 'refMove' && this.drag?.type !== 'refScale') {
-      this.doc.selection = sel;
+    if (this.drag?.type === 'marquee' && this.doc.selection.length) {
+      this.doc.selection = [];
       this.doc.selectionChanged();
     }
   }
@@ -193,6 +233,11 @@ export class SelectTool implements Tool {
   move(e: ToolEvent): void {
     const d = this.drag;
     if (!d) return;
+    if (d.type === 'marquee') {
+      d.to = e.p;
+      this.moved = true;
+      return;
+    }
     const dx = e.p.x - this.last.x;
     const dy = e.p.y - this.last.y;
     if (!this.moved) {
@@ -223,7 +268,7 @@ export class SelectTool implements Tool {
     } else if (!g) {
       return;
     } else if (d.type === 'shape') {
-      for (const n of nodesOf(g, d.sel) ?? []) translateNode(n, dx, dy);
+      for (const s of this.doc.selection) for (const n of nodesOf(g, s) ?? []) translateNode(n, dx, dy);
     } else {
       const n = nodesOf(g, d.sel)?.[d.index];
       if (!n) return;
@@ -234,6 +279,27 @@ export class SelectTool implements Tool {
   }
 
   up(): void {
+    const d = this.drag;
+    this.drag = null;
+    if (d?.type === 'marquee') {
+      const g = this.doc.shapes;
+      const view = this.view;
+      if (!g || !view) return;
+      const tiny = Math.hypot(d.to.x - d.from.x, d.to.y - d.from.y) * view.scale < 6;
+      if (tiny) return;
+      const [x0, x1] = [Math.min(d.from.x, d.to.x), Math.max(d.from.x, d.to.x)];
+      const [y0, y1] = [Math.min(d.from.y, d.to.y), Math.max(d.from.y, d.to.y)];
+      const picked: Selection[] = [];
+      const consider = (s: Selection): void => {
+        const b = shapeBounds(g, s);
+        if (b && b.maxX >= x0 && b.minX <= x1 && b.maxY >= y0 && b.minY <= y1) picked.push(s);
+      };
+      g.contours.forEach((_, index) => consider({ kind: 'contour', index }));
+      g.strokes.forEach((_, index) => consider({ kind: 'stroke', index }));
+      this.doc.selection = picked;
+      this.doc.selectionChanged();
+      return;
+    }
     if (this.moved) {
       const g = this.doc.shapes;
       // Round to whole font units, as fonts store integers.
@@ -247,7 +313,6 @@ export class SelectTool implements Tool {
       }
       this.doc.changed(true);
     }
-    this.drag = null;
   }
 
   cancel(): void {
@@ -272,27 +337,43 @@ export class SelectTool implements Tool {
         ctx.strokeRect(p.x - 5, p.y - 5, 10, 10);
       }
     }
-    const sel = this.doc.selection;
     const shapes = this.doc.shapes;
-    if (!sel || !shapes) return;
-    const nodes = nodesOf(shapes, sel);
-    if (!nodes) return;
     const ink = view.palette().ink;
-    // Outline of the selected shape (for strokes: the centerline).
-    strokePathStyle(ctx, bgColor(view), 3, 0.9);
-    ctx.beginPath();
-    tracePath(ctx, view, nodes, sel.kind === 'contour');
-    ctx.stroke();
-    strokePathStyle(ctx, ink, 1);
-    ctx.setLineDash([5, 4]);
-    ctx.beginPath();
-    tracePath(ctx, view, nodes, sel.kind === 'contour');
-    ctx.stroke();
-    ctx.setLineDash([]);
-    const active = this.drag && this.drag.type === 'node' ? this.drag.index : null;
-    drawNodes(ctx, view, nodes, ink, bgColor(view), active);
+    if (shapes) {
+      for (const sel of this.doc.selection) {
+        const nodes = nodesOf(shapes, sel);
+        if (!nodes) continue;
+        // Outline of the selected shape (for strokes: the centerline).
+        strokePathStyle(ctx, bgColor(view), 3, 0.9);
+        ctx.beginPath();
+        tracePath(ctx, view, nodes, sel.kind === 'contour');
+        ctx.stroke();
+        strokePathStyle(ctx, ink, 1);
+        ctx.setLineDash([5, 4]);
+        ctx.beginPath();
+        tracePath(ctx, view, nodes, sel.kind === 'contour');
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+      const only = this.doc.selection.length === 1 ? this.doc.selection[0] : undefined;
+      const nodes = only && this.doc.editPoints ? nodesOf(shapes, only) : undefined;
+      if (nodes) drawNodes(ctx, view, nodes, ink, bgColor(view), this.drag?.type === 'node' ? this.drag.index : null);
+    }
+    const d = this.drag;
+    if (d?.type === 'marquee') {
+      const a = view.toScreen(d.from);
+      const b = view.toScreen(d.to);
+      strokePathStyle(ctx, ink, 1, 0.8);
+      ctx.setLineDash([4, 3]);
+      ctx.strokeRect(a.x, a.y, b.x - a.x, b.y - a.y);
+      ctx.setLineDash([]);
+      ctx.globalAlpha = 0.06;
+      ctx.fillRect(a.x, a.y, b.x - a.x, b.y - a.y);
+      ctx.globalAlpha = 1;
+    }
   }
 }
+
 
 /** Move one handle; on a smooth node the opposite handle turns to stay collinear (keeping its length). */
 function moveHandle(n: PathNode, which: 'in' | 'out', p: Pt): void {
@@ -542,5 +623,65 @@ export class MonolineTool implements Tool {
       ctx.lineTo(s.x + 0.01, s.y);
     }
     ctx.stroke();
+  }
+}
+
+// ------------------------------------------------------------------ Eraser
+
+/** Eraser: drag over ink to rub it out; the tip is as wide as the current stroke width. */
+export class EraserTool implements Tool {
+  private points: Pt[] = [];
+
+  constructor(private readonly doc: EditorDoc) {}
+
+  down(e: ToolEvent): void {
+    if (!this.doc.shapes) {
+      this.doc.blocked();
+      this.points = [];
+      return;
+    }
+    this.points = [e.p];
+  }
+
+  move(_e: ToolEvent, samples: ToolEvent[]): void {
+    if (!this.points.length) return;
+    for (const s of samples) this.points.push(s.p);
+  }
+
+  up(e: ToolEvent): void {
+    if (!this.points.length) return;
+    this.points.push(e.p);
+    const pts = this.points;
+    this.points = [];
+    const g = this.doc.shapes;
+    if (!g) return;
+    // Cheap pre-check outside the undo step so an erase over empty space isn't recorded.
+    const probe: Shapes = { contours: [...g.contours], strokes: [...g.strokes] };
+    if (!eraseFrom(probe, pts, this.doc.width)) return;
+    this.doc.commit(() => {
+      g.contours = probe.contours;
+      g.strokes = probe.strokes;
+    });
+  }
+
+  cancel(): void {
+    this.points = [];
+  }
+
+  drawOverlay(ctx: CanvasRenderingContext2D, view: EditorView): void {
+    if (!this.points.length) return;
+    strokePathStyle(ctx, view.palette().ink, this.doc.width * view.scale, 0.25);
+    ctx.beginPath();
+    this.points.forEach((p, i) => {
+      const s = view.toScreen(p);
+      if (i === 0) ctx.moveTo(s.x, s.y);
+      else ctx.lineTo(s.x, s.y);
+    });
+    if (this.points.length === 1) {
+      const s = view.toScreen(this.points[0] as Pt);
+      ctx.lineTo(s.x + 0.01, s.y);
+    }
+    ctx.stroke();
+    ctx.globalAlpha = 1;
   }
 }
