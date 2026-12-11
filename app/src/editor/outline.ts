@@ -150,8 +150,12 @@ export function freehandContour(samples: readonly InputSample[], baseWidth: numb
 }
 
 /** Monoline: samples → smoothed, curve-fitted open centerline. Width is constant. */
-export function monolineStroke(samples: readonly Pt[], width: number, error: number): Stroke | null {
-  const smooth = smoothSamples(samples.map((s) => ({ ...s, w: width })), Math.max(1, width * 0.1), 3);
+export function monolineStroke(samples: readonly Pt[], width: number, error: number, rounding = 1): Stroke | null {
+  // `rounding` (0..2, 1 = original behaviour): scales the averaging passes (wobble removal), the point
+  // spacing and the curve-fit tolerance. 0 keeps the hand-drawn line almost as is; 2 rounds it heavily.
+  const r = Math.max(0, rounding);
+  const smooth = smoothSamples(samples.map((s) => ({ ...s, w: width })), Math.max(1, width * 0.1 * r), Math.round(3 * r));
+  error *= 0.4 + 0.6 * r;
   const first = smooth[0];
   if (!first) return null;
   if (smooth.length === 1) return { nodes: [node(first.x, first.y)], width };

@@ -27,6 +27,8 @@ export interface EditorDoc {
   blocked(): void;
   /** Pen handle strength: 0 = no curve, 1 = handles as dragged, up to 2 = very round. */
   readonly curve: number;
+  /** Monoline rounding/smoothing strength: 0 = keep the drawn line, 1 = default, up to 2 = very smooth. */
+  readonly rounding: number;
   /** Stroke width in font units for Brush and Monoline. */
   readonly width: number;
   /** Selected shapes of the active drawing layer. */
@@ -617,7 +619,7 @@ export class MonolineTool implements Tool {
     const pts = this.points;
     this.points = [];
     if (!view) return;
-    const stroke = monolineStroke(pts, this.doc.width, fitError(view) * 1.5);
+    const stroke = monolineStroke(pts, this.doc.width, fitError(view) * 1.5, this.doc.rounding);
     if (stroke) {
       for (const n of stroke.nodes) roundNode(n);
       const g = this.doc.shapes;

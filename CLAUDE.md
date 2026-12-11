@@ -112,6 +112,7 @@ Read this file instead of the original spec. Keep it up to date after every deli
   (semver) and `app/package.json` version, commit, push.
 
 ## Changelog
+- v1.1.5: Tool settings popover (sliders button in the toolbar): Thickness always, Curve for Pen, new Smoothing for Monoline (`doc.rounding`, 0-200%, persisted `myfonts.monolineRounding`; scales smoothing passes + fit tolerance in `monolineStroke`).
 - v1.1.4: Select tool "Move Layer" toggle (`doc.moveLayer`): drag anywhere moves the whole active drawing or reference layer.
 - v1.1.3: Pen "Curve" slider (0-200%, `doc.curve`, persisted `myfonts.penCurve`) scales dragged handle length; replaces the width slider while Pen is active.
 - v1.1.2: double-tap/page zoom off (viewport, touch-action: manipulation, gesture* blocked in main.ts).

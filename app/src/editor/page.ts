@@ -21,6 +21,7 @@ type ToolName = 'select' | 'pen' | 'brush' | 'monoline' | 'eraser';
 const TOOL_KEY = 'myfonts.tool';
 const WIDTH_KEY = 'myfonts.brushWidth';
 const CURVE_KEY = 'myfonts.penCurve';
+const ROUNDING_KEY = 'myfonts.monolineRounding';
 const SAVE_DELAY_MS = 400;
 const HISTORY_LIMIT = 100;
 
@@ -50,6 +51,9 @@ export function glyphEditorPage(project: Project, startIndex: number): PageSpec 
   // Pen curve strength (handle length multiplier), persisted.
   const storedCurve = Number(localStorage.getItem(CURVE_KEY));
   let curveStrength = localStorage.getItem(CURVE_KEY) !== null && Number.isFinite(storedCurve) ? storedCurve : 1;
+  // Monoline rounding strength (smoothing + fit tolerance multiplier), persisted.
+  const storedRounding = Number(localStorage.getItem(ROUNDING_KEY));
+  let roundingStrength = localStorage.getItem(ROUNDING_KEY) !== null && Number.isFinite(storedRounding) ? storedRounding : 1;
 
   const host = h('div', { class: 'editor-stage' });
   const view = new EditorView(host, glyph, project);
@@ -98,6 +102,9 @@ export function glyphEditorPage(project: Project, startIndex: number): PageSpec 
     project,
     get curve() {
       return curveStrength;
+    },
+    get rounding() {
+      return roundingStrength;
     },
     get width() {
       return Math.round(project.unitsPerEm * widthRatio);
@@ -319,7 +326,13 @@ export function glyphEditorPage(project: Project, startIndex: number): PageSpec 
     localStorage.setItem(CURVE_KEY, String(curveStrength));
     curveValue.textContent = `${Math.round(curveStrength * 100)}%`;
   });
-  const curveGroup = h('div', { class: 'tool-group width-group' }, h('span', { class: 'width-label', text: 'Curve' }), curveSlider, curveValue);
+  const roundingSlider = h('input', { class: 'width-slider', attrs: { type: 'range', min: '0', max: '2', step: '0.05', 'aria-label': 'Monoline smoothing', value: String(roundingStrength) } });
+  const roundingValue = h('span', { class: 'width-value', text: `${Math.round(roundingStrength * 100)}%` });
+  roundingSlider.addEventListener('input', () => {
+    roundingStrength = Number(roundingSlider.value);
+    localStorage.setItem(ROUNDING_KEY, String(roundingStrength));
+    roundingValue.textContent = `${Math.round(roundingStrength * 100)}%`;
+  });
   const widthDot = h('span', { class: 'width-dot' });
   /** Dot and number show the real width (font units); the dot is the tip's size on screen. */
   function showWidth(): void {
@@ -328,7 +341,18 @@ export function glyphEditorPage(project: Project, startIndex: number): PageSpec 
     const px = Math.max(3, Math.min(30, project.unitsPerEm * ratio * view.scale));
     widthDot.style.width = widthDot.style.height = `${px}px`;
   }
-  const widthGroup = h('div', { class: 'tool-group width-group' }, widthDot, widthSlider, widthValue);
+  // Tool settings popover (above the toolbar): Thickness always; Curve for Pen; Smoothing for Monoline.
+  const settingRow = (label: string, ...rest: (HTMLElement | null)[]): HTMLElement =>
+    h('div', { class: 'tool-setting-row' }, h('span', { class: 'width-label', text: label }), ...rest.filter((x): x is HTMLElement => x !== null));
+  const widthRow = settingRow('Thickness', widthDot, widthSlider, widthValue);
+  const curveRow = settingRow('Curve', curveSlider, curveValue);
+  const roundingRow = settingRow('Smoothing', roundingSlider, roundingValue);
+  const settingsPop = h('div', { class: 'tool-settings' }, widthRow, curveRow, roundingRow);
+  settingsPop.hidden = true;
+  const settingsBtn = h('button', { class: 'tool-btn', attrs: { 'aria-label': 'Tool Settings', title: 'Tool settings' }, on: { click: () => {
+    settingsPop.hidden = !settingsPop.hidden;
+    settingsBtn.classList.toggle('active', !settingsPop.hidden);
+  } } }, icon('sliders', 22));
   const moveLayerBtn = h('button', { class: 'tool-btn', attrs: { 'aria-label': 'Move Layer', title: 'Move whole layer' }, on: { click: () => {
     doc.moveLayer = !doc.moveLayer;
     if (doc.moveLayer) {
@@ -354,14 +378,13 @@ export function glyphEditorPage(project: Project, startIndex: number): PageSpec 
     { class: 'tool-bar' },
     prevBtn,
     h('div', { class: 'tool-group' }, toolButtons.select, toolButtons.pen, toolButtons.brush, toolButtons.monoline, toolButtons.eraser, imageBtn),
-    widthGroup,
-    curveGroup,
+    settingsBtn,
     moveLayerBtn,
     editPointsBtn,
     deleteBtn,
     nextBtn,
   );
-  const content = h('div', { class: 'editor' }, host, toolbar, pencilHint, flashEl, layerPanel.el);
+  const content = h('div', { class: 'editor' }, host, toolbar, settingsPop, pencilHint, flashEl, layerPanel.el);
   const layersBtn = barButton(icon('layers', 24), 'Layers', () => {
     layerPanel.toggle();
     layersBtn.classList.toggle('on', layerPanel.open);
@@ -390,8 +413,8 @@ export function glyphEditorPage(project: Project, startIndex: number): PageSpec 
     const strokes = current === 'select' ? selectedStrokes() : [];
     // The bar never changes size (buttons would jump under the finger): unavailable controls are dimmed.
     widthSlider.disabled = false;
-    widthGroup.hidden = current === 'pen';
-    curveGroup.hidden = current !== 'pen';
+    curveRow.hidden = current !== 'pen';
+    roundingRow.hidden = current !== 'monoline';
     const shown = strokes[0] ? strokes[0].width / project.unitsPerEm : widthRatio;
     widthSlider.value = String(posOf(shown));
     showWidth();

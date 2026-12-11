@@ -30,6 +30,7 @@ const PATHS = {
   check: '<path d="M5 12.5l4.5 4.5L19 7"/>',
   xmark: '<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>',
   ellipsis: `<circle cx="12" cy="12" r="9.5"/>${dot(7.8)}${dot(12)}${dot(16.2)}`,
+  sliders: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
   pencil: '<path d="M4 20h4L19 9l-4-4L4 16v4zM14 6l4 4"/>',
   duplicate: '<rect x="8.5" y="8.5" width="11.5" height="11.5" rx="2.2"/><path d="M15.5 8.5V6a2 2 0 00-2-2H6a2 2 0 00-2 2v7.5a2 2 0 002 2h2.5"/>',
   trash: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 002 2h6a2 2 0 002-2l1-12M9 7V4h6v3"/>',
