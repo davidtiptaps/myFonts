@@ -1,1 +1,1 @@
-{ "version": "1.3.1", "notes": "Layers panel selection outline no longer clipped; toolbar buttons grouped consistently with clearer disabled state" }
+{ "version": "1.4.0", "notes": "Each device now has its own sync PIN and its own separate fonts on the server; set a Device Name under Settings > Sync. Restart the laptop server first." }

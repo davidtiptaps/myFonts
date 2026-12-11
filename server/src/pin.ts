@@ -1,5 +1,5 @@
-// Server-side PIN: only a salted scrypt hash is stored (data/pin.json), never the PIN.
-// A server with no PIN yet adopts the first one it sees (the app sends it in X-MyFonts-Pin).
+// Server-side PIN: only a salted scrypt hash is stored (one pin.json per device), never the PIN.
+// A new device registers with the first PIN it sends (the app sends it in X-MyFonts-Pin).
 // 4-digit PINs are easy to guess, so failures are rate-limited per client address.
 
 import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
@@ -32,13 +32,9 @@ export class PinStore {
     return this.rec !== null;
   }
 
-  /** True when the PIN matches. With no PIN stored, a valid-looking PIN is adopted (first use). */
-  verifyOrAdopt(pin: string): boolean {
-    if (!PIN_PATTERN.test(pin)) return false;
-    if (!this.rec) {
-      this.set(pin);
-      return true;
-    }
+  /** True when the PIN matches the stored one (false when none is stored). */
+  verify(pin: string): boolean {
+    if (!PIN_PATTERN.test(pin) || !this.rec) return false;
     const expected = Buffer.from(this.rec.hash, 'hex');
     return timingSafeEqual(expected, hashPin(Buffer.from(this.rec.salt, 'hex'), pin));
   }

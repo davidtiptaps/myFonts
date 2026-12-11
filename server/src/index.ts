@@ -1,20 +1,24 @@
 // myFonts laptop server: HTTPS (Tailscale cert) on 8445, hosts builds/latest, PIN-protected sync.
 //   GET  /api/version         -> { version, notes }            (public)
-//   GET  /api/projects        -> [{ id, updatedAt }]           (PIN)
-//   GET  /api/projects/:id    -> ProjectBackup JSON            (PIN)
-//   PUT  /api/projects/:id    <- ProjectBackup JSON            (PIN; the older copy is kept in data/older)
-//   POST /api/pin             <- { pin }  change the PIN       (PIN header = old one)
+// Every other /api call needs X-MyFonts-Device (a random ID the app generates once per install) and
+// X-MyFonts-Pin; each device has its own PIN and its own backups (see devices.ts). X-MyFonts-Device-Name
+// (percent-encoded) is the editable label shown in the server window.
+//   GET  /api/projects        -> [{ id, updatedAt }]           (this device's fonts only)
+//   GET  /api/projects/:id    -> ProjectBackup JSON
+//   PUT  /api/projects/:id    <- ProjectBackup JSON            (the older copy is kept in the device's older/ folder)
+//   POST /api/pin             <- { pin }  change this device's PIN (PIN header = its old one)
 // Everything else is static files from builds/latest.
 
 import { execFile } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { createServer as createHttp, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { createServer as createHttps } from 'node:https';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { PIN_PATTERN, PinStore, Throttle } from './pin.js';
+import { Device, DEVICE_ID_PATTERN, DeviceRegistry, cleanName } from './devices.js';
+import { PIN_PATTERN, Throttle } from './pin.js';
 import { serveStatic } from './static.js';
-import { ID_PATTERN, ProjectStore, stampOf } from './store.js';
+import { ID_PATTERN, stampOf } from './store.js';
 
 export const DEFAULT_PORT = 8445;
 const MAX_BODY = 256 * 1024 * 1024; // backups embed reference images as base64
@@ -24,47 +28,11 @@ const certDir = join(root, 'certs');
 const buildDir = join(root, 'builds', 'latest');
 const port = Number(process.env['MYFONTS_PORT'] ?? DEFAULT_PORT);
 
-const pin = new PinStore(join(dataDir, 'pin.json'));
 const throttle = new Throttle();
-const store = new ProjectStore(dataDir);
-
-// ---- status: devices and last sync, persisted so the launcher can show them after a restart ----
-interface Device {
-  address: string;
-  agent: string;
-  lastSeen: number;
-}
-interface Status {
-  lastSync: number | null;
-  devices: Device[];
-}
-const statusFile = join(dataDir, 'status.json');
-let status: Status = { lastSync: null, devices: [] };
-try {
-  if (existsSync(statusFile)) status = JSON.parse(readFileSync(statusFile, 'utf8')) as Status;
-} catch {
-  /* start fresh */
-}
-const saveStatus = (): void => {
-  mkdirSync(dataDir, { recursive: true });
-  writeFileSync(statusFile, JSON.stringify(status, null, 2));
-};
+const registry = new DeviceRegistry(dataDir);
 
 const stamp = (t: number): string => new Date(t).toLocaleString();
 const log = (msg: string): void => console.log(`[${new Date().toLocaleTimeString()}] ${msg}`);
-
-function noteDevice(req: IncomingMessage, synced: boolean): void {
-  const address = (req.socket.remoteAddress ?? 'unknown').replace(/^::ffff:/, '');
-  const agent = String(req.headers['user-agent'] ?? '').replace(/\(.*?\)/, '').trim().slice(0, 60) || 'unknown';
-  const now = Date.now();
-  const d = status.devices.find((x) => x.address === address);
-  if (d) {
-    d.lastSeen = now;
-    d.agent = agent;
-  } else status.devices.push({ address, agent, lastSeen: now });
-  if (synced) status.lastSync = now;
-  saveStatus();
-}
 
 // ---- request helpers ----
 function send(res: ServerResponse, code: number, body: unknown, type = 'application/json'): void {
@@ -91,26 +59,37 @@ function readBody(req: IncomingMessage): Promise<string> {
 
 const clientKey = (req: IncomingMessage): string => req.socket.remoteAddress ?? 'unknown';
 
-/** Checks X-MyFonts-Pin; replies 401/429 and returns false when it fails. */
-function authorize(req: IncomingMessage, res: ServerResponse): boolean {
-  const key = clientKey(req);
-  const wait = throttle.blockedFor(key);
+/**
+ * Identifies the device (X-MyFonts-Device) and checks its PIN (X-MyFonts-Pin); replies 400/401/429 and
+ * returns undefined when that fails. A device the server has never seen is registered with its first PIN.
+ */
+function authorize(req: IncomingMessage, res: ServerResponse): { device: Device; name: string | undefined } | undefined {
+  const addr = clientKey(req);
+  const id = String(req.headers['x-myfonts-device'] ?? '');
+  if (!DEVICE_ID_PATTERN.test(id)) {
+    send(res, 426, { error: 'This app version is too old for the server. Open Settings > About > Check for Updates.' });
+    return undefined;
+  }
+  // Throttle by address and by device, so neither guessing from one iPad nor from one address gets far.
+  const keys = [`addr:${addr}`, `dev:${id}`];
+  const wait = Math.max(...keys.map((k) => throttle.blockedFor(k)));
   if (wait) {
     res.setHeader('Retry-After', Math.ceil(wait / 1000));
     send(res, 429, { error: 'Too many wrong PINs. Try again in a minute.' });
-    return false;
+    return undefined;
   }
-  const given = String(req.headers['x-myfonts-pin'] ?? '');
-  const hadPin = pin.isSet;
-  if (!pin.verifyOrAdopt(given)) {
-    throttle.fail(key);
-    log(`Rejected a request from ${key}: wrong PIN.`);
+  const name = cleanName(req.headers['x-myfonts-device-name']);
+  const r = registry.resolve(id, String(req.headers['x-myfonts-pin'] ?? ''), name);
+  if (!r.ok) {
+    if (r.reason === 'too-many') return void send(res, 403, { error: 'This server has too many registered devices.' });
+    keys.forEach((k) => throttle.fail(k));
+    log(`Rejected a request from ${addr} (device ${id.slice(0, 8)}): wrong PIN.`);
     send(res, 401, { error: 'Wrong PIN.' });
-    return false;
+    return undefined;
   }
-  if (!hadPin) log('No PIN was set, so the first PIN received has been adopted.');
-  throttle.ok(key);
-  return true;
+  keys.forEach((k) => throttle.ok(k));
+  if (r.created) log(`New device registered: "${r.device.meta.name}" (${id.slice(0, 8)})${r.migrated ? ' — took over the existing fonts and PIN.' : '.'}`);
+  return { device: r.device, name };
 }
 
 function readVersion(): { version: string; notes: string } {
@@ -124,10 +103,13 @@ function readVersion(): { version: string; notes: string } {
 async function handleApi(req: IncomingMessage, res: ServerResponse, path: string): Promise<void> {
   const method = req.method ?? 'GET';
   if (path === '/api/version' && method === 'GET') return send(res, 200, readVersion());
-  if (!authorize(req, res)) return;
+  const auth = authorize(req, res);
+  if (!auth) return;
+  const { device, name } = auth;
+  const store = device.store;
 
   if (path === '/api/projects' && method === 'GET') {
-    noteDevice(req, false);
+    device.touch(name, false);
     return send(res, 200, store.list());
   }
   if (path === '/api/pin' && method === 'POST') {
@@ -138,8 +120,9 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, path: string
       return send(res, 400, { error: 'Bad request.' });
     }
     if (typeof newPin !== 'string' || !PIN_PATTERN.test(newPin)) return send(res, 400, { error: 'A PIN is exactly 4 digits.' });
-    pin.set(newPin);
-    log('PIN changed.');
+    device.pin.set(newPin);
+    device.touch(name, false);
+    log(`PIN changed for "${device.meta.name}".`);
     return send(res, 200, { ok: true });
   }
   const m = /^\/api\/projects\/([^/]+)$/.exec(path);
@@ -148,7 +131,7 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, path: string
     if (!ID_PATTERN.test(id)) return send(res, 400, { error: 'Bad project id.' });
     if (method === 'GET') {
       const text = store.get(id);
-      noteDevice(req, false);
+      device.touch(name, false);
       return text === undefined ? send(res, 404, { error: 'Not found.' }) : send(res, 200, text);
     }
     if (method === 'PUT') {
@@ -161,8 +144,8 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, path: string
       const s = stampOf(text);
       if (!s || s.id !== id) return send(res, 400, { error: 'This is not a backup of that font.' });
       const r = store.put(id, text, s.updatedAt);
-      noteDevice(req, true);
-      log(`Synced font ${id} (${r.current === 'incoming' ? 'stored' : 'server copy was newer'}${r.archived ? ', older copy kept' : ''}).`);
+      device.touch(name, true);
+      log(`"${device.meta.name}" synced font ${id} (${r.current === 'incoming' ? 'stored' : 'server copy was newer'}${r.archived ? ', older copy kept' : ''}).`);
       return send(res, 200, r);
     }
   }
@@ -227,13 +210,14 @@ async function printStatus(scheme: string, host: string): Promise<void> {
   console.log('  myFonts server is running');
   console.log(`  Address:   ${scheme}://${host}${port === 443 ? '' : `:${port}`}/   (enter this in Settings > Sync on the iPad)`);
   console.log(`  App build: v${v.version}`);
-  console.log(`  PIN:       ${pin.isSet ? 'set' : 'not set yet (the first PIN the iPad sends will be adopted)'}`);
-  console.log(`  Last sync: ${status.lastSync ? stamp(status.lastSync) : 'never'}`);
+  const devices = registry.list();
+  const lastSync = Math.max(0, ...devices.map((d) => d.meta.lastSync ?? 0));
+  console.log(`  Last sync: ${lastSync ? stamp(lastSync) : 'never'}`);
   const online = ts.peers.filter((p) => p.Online).map((p) => p.HostName).filter(Boolean);
   console.log(`  Tailscale: ${ts.name ? `on (${ts.name})` : 'not detected'}${online.length ? `; online devices: ${online.join(', ')}` : ''}`);
-  const seen = [...status.devices].sort((a, b) => b.lastSeen - a.lastSeen).slice(0, 5);
-  console.log(`  Devices that have connected: ${seen.length ? '' : 'none yet'}`);
-  for (const d of seen) console.log(`    ${d.address}  ${d.agent}  last seen ${stamp(d.lastSeen)}`);
+  console.log(`  Registered devices (each has its own PIN and fonts): ${devices.length ? '' : 'none yet'}`);
+  for (const d of devices.slice(0, 10)) console.log(`    ${d.meta.name}  [${d.id.slice(0, 8)}]  ${d.store.list().length} fonts  last sync ${d.meta.lastSync ? stamp(d.meta.lastSync) : 'never'}`);
+  if (registry.hasUnclaimedStore) console.log('  Existing fonts from before per-device sync are waiting: the first device to sync with its old PIN takes them over.');
   console.log('');
   console.log('  Press Ctrl+C or close this window to stop.');
   console.log('');
@@ -265,7 +249,6 @@ async function main(): Promise<void> {
     if (stopping) return;
     stopping = true;
     log(`${sig} received, shutting down...`);
-    saveStatus();
     server.close(() => process.exit(0));
     server.closeAllConnections();
     setTimeout(() => process.exit(0), 3000).unref();

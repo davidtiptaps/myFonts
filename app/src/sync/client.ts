@@ -1,14 +1,16 @@
-// App side of sync. Server contract (implemented in deliverable 9), all over HTTPS,
-// every request carries the header X-MyFonts-Pin:
+// App side of sync. Server contract (implemented in server/src), all over HTTPS. Every request carries
+// X-MyFonts-Pin and X-MyFonts-Device (this install's random ID; see device.ts) plus X-MyFonts-Device-Name
+// (percent-encoded label). The server keeps a separate PIN and a separate set of backups per device ID:
 //   GET  /api/projects        -> [{ id, updatedAt }]
 //   GET  /api/projects/:id    -> ProjectBackup JSON (same shape as a font backup file)
 //   PUT  /api/projects/:id    <- ProjectBackup JSON; server keeps the older copy in server/data/
 //   POST /api/pin             <- { pin }  change the PIN (header carries the old one)
-// A server with no PIN yet adopts the first PIN it receives and stores a salted hash.
-// 401 = wrong PIN. The server URL is kept in the `settings` store.
+// A device the server hasn't seen yet is registered with the first PIN it sends (salted hash stored).
+// 401 = wrong PIN, 426 = app too old (no device header). The server URL is kept in the `settings` store.
 
 import { base64ToBlob, blobToBase64, makeBackup, parseBackup, type ProjectBackup } from '../export/backup.ts';
 import { deleteSetting, getSetting, listGlyphs, listImages, listProjects, replaceProject, setSetting } from '../storage/index.ts';
+import { getDeviceId, getDeviceName } from './device.ts';
 import { checkPin, getSessionPin, isValidPin, makePinRecord, setSessionPin, type PinRecord } from './pin.ts';
 import { planSync, type ProjectStamp } from './plan.ts';
 
@@ -66,7 +68,11 @@ async function api(base: string, path: string, init: RequestInit = {}): Promise<
   if (!pin) throw new SyncAuthError('Enter your PIN first.');
   let res: Response;
   try {
-    res = await fetch(`${base}${path}`, { ...init, headers: { ...(init.headers as Record<string, string> | undefined), 'X-MyFonts-Pin': pin } });
+    const [device, name] = await Promise.all([getDeviceId(), getDeviceName()]);
+    res = await fetch(`${base}${path}`, {
+      ...init,
+      headers: { ...(init.headers as Record<string, string> | undefined), 'X-MyFonts-Pin': pin, 'X-MyFonts-Device': device, 'X-MyFonts-Device-Name': encodeURIComponent(name) },
+    });
   } catch {
     throw new Error('Couldn’t reach the server. Check that Tailscale is on and the laptop server is running.');
   }
@@ -74,6 +80,7 @@ async function api(base: string, path: string, init: RequestInit = {}): Promise<
     setSessionPin(null);
     throw new SyncAuthError('Wrong PIN.');
   }
+  if (res.status === 426) throw new Error('The server needs a newer version of the app. Use Check for Updates.');
   if (!res.ok) throw new Error(`The server answered ${res.status}.`);
   return res;
 }

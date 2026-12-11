@@ -2,7 +2,7 @@
 
 import { exportLibraryBackup, getLastBackup, restoreFromText } from '../export/library.ts';
 import { pickFile } from '../layers/import.ts';
-import { applyUpdate, fetchLatestVersion, isNewer, getLastSync, getPinRecord, getServerUrl, changePin, isValidPin, removePin, setPin, setServerUrl, syncNow, SyncAuthError, unlockWithPin, getSessionPin } from '../sync/index.ts';
+import { applyUpdate, fetchLatestVersion, isNewer, getLastSync, getPinRecord, getServerUrl, changePin, isValidPin, removePin, setPin, setServerUrl, syncNow, SyncAuthError, unlockWithPin, getSessionPin, getDeviceName, setDeviceName } from '../sync/index.ts';
 import { isPersisted, storageEstimate } from '../storage/index.ts';
 import { APPEARANCES, loadAppearance, saveAppearance, type Appearance } from './appearance.ts';
 import { h } from './dom.ts';
@@ -92,7 +92,7 @@ export function openSettings(): void {
   const storageGroup = h('div');
 
   const renderDynamic = async (): Promise<void> => {
-    const [lastBackup, server, pin, lastSync, persisted, est] = await Promise.all([getLastBackup(), getServerUrl(), getPinRecord(), getLastSync(), isPersisted(), storageEstimate()]);
+    const [lastBackup, server, pin, lastSync, persisted, est, deviceName] = await Promise.all([getLastBackup(), getServerUrl(), getPinRecord(), getLastSync(), isPersisted(), storageEstimate(), getDeviceName()]);
 
     backupGroup.replaceChildren(
       section(
@@ -133,11 +133,20 @@ export function openSettings(): void {
         }),
       }),
       row({
+        label: 'Device Name',
+        detail: deviceName,
+        accessory: 'chevron',
+        onClick: guarded('Device Name', async () => {
+          const v = await promptText('Device Name', deviceName, 'Save', 'Shown on the laptop server so you can tell your devices apart.');
+          if (v !== null) await setDeviceName(v);
+        }),
+      }),
+      row({
         label: pin ? 'Change PIN' : 'Set PIN',
         detail: pin ? '••••' : 'Not set',
         accessory: 'chevron',
         onClick: guarded('PIN', async () => {
-          const v = await promptText(pin ? 'New PIN' : 'Set PIN', '', 'Save', 'Exactly 4 digits. You’ll be asked for it once each time you open the app and sync.');
+          const v = await promptText(pin ? 'New PIN' : 'Set PIN', '', 'Save', 'Exactly 4 digits, just for this device. You’ll be asked for it once each time you open the app and sync.');
           if (v === null) return;
           const next = v.trim();
           if (!isValidPin(next)) throw new Error('A PIN is exactly 4 digits.');
@@ -177,7 +186,7 @@ export function openSettings(): void {
         }),
       );
     }
-    syncGroup.replaceChildren(section(rows, 'Sync', 'Syncs with the laptop server over Tailscale. The newest edit of each font wins; the older copy is kept on the server.'));
+    syncGroup.replaceChildren(section(rows, 'Sync', 'Syncs with the laptop server over Tailscale. Each device has its own PIN and its own separate set of fonts on the server; devices never see each other’s fonts. The newest edit of each font wins; the older copy is kept on the server.'));
 
     storageGroup.replaceChildren(
       section(

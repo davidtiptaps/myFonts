@@ -24,7 +24,7 @@ On the iPad:
 2. Tap Share, then **Add to Home Screen**.
 3. Open myFonts from the Home Screen. It works offline once loaded; fonts are stored on the iPad.
 
-Keep the laptop server running when you want to sync or update. In the app: Settings, Sync, enter the server address and set a PIN (the first PIN the server sees becomes its PIN). Settings, About, **Check for Updates** installs a newer build from the laptop.
+Keep the laptop server running when you want to sync or update. In the app: Settings, Sync, enter the server address and set a PIN. Every device (each iPad or iPhone, each install) gets its own separate sync space on the laptop with its own 4-digit PIN: the first PIN a new device sends registers it, and devices can't see or overwrite each other's fonts. Name each one under Settings, Sync, Device Name; the server window lists them. Settings, About, **Check for Updates** installs a newer build from the laptop.
 
 ## Backups
 

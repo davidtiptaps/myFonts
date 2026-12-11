@@ -46,3 +46,19 @@ describe('update check', () => {
     expect(isNewer('0.9.0', '0.8.0')).toBe(true);
   });
 });
+
+import { defaultDeviceName, makeDeviceId } from './device.ts';
+
+describe('device identity', () => {
+  it('makes unique ids the server accepts', () => {
+    const a = makeDeviceId();
+    expect(a).toMatch(/^[A-Za-z0-9-]{16,64}$/);
+    expect(makeDeviceId()).not.toBe(a);
+  });
+  it('guesses a label from the user agent', () => {
+    expect(defaultDeviceName('Mozilla/5.0 (iPad; CPU OS 17_0)', 5)).toBe('iPad');
+    expect(defaultDeviceName('Mozilla/5.0 (Macintosh; Intel Mac OS X)', 5)).toBe('iPad');
+    expect(defaultDeviceName('Mozilla/5.0 (Macintosh; Intel Mac OS X)', 0)).toBe('Mac');
+    expect(defaultDeviceName('Mozilla/5.0 (iPhone; CPU iPhone OS 17_0)', 5)).toBe('iPhone');
+  });
+});
