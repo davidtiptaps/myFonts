@@ -120,6 +120,7 @@ export function glyphEditorPage(project: Project, startIndex: number): PageSpec 
     },
     selection: [],
     editPoints: false,
+    moveLayer: false,
     commit(mutate) {
       pushUndo();
       mutate(glyph);
@@ -267,6 +268,7 @@ export function glyphEditorPage(project: Project, startIndex: number): PageSpec 
     view.tool = tools[name];
     if (name !== 'select') doc.selection = [];
     doc.editPoints = false;
+    doc.moveLayer = false;
     updateChrome();
     view.requestDraw();
   };
@@ -327,8 +329,19 @@ export function glyphEditorPage(project: Project, startIndex: number): PageSpec 
     widthDot.style.width = widthDot.style.height = `${px}px`;
   }
   const widthGroup = h('div', { class: 'tool-group width-group' }, widthDot, widthSlider, widthValue);
+  const moveLayerBtn = h('button', { class: 'tool-btn', attrs: { 'aria-label': 'Move Layer', title: 'Move whole layer' }, on: { click: () => {
+    doc.moveLayer = !doc.moveLayer;
+    if (doc.moveLayer) {
+      doc.editPoints = false;
+      doc.selection = [];
+      flash('Drag anywhere to move the whole layer.');
+    }
+    updateChrome();
+    view.requestDraw();
+  } } }, icon('move', 22));
   const editPointsBtn = h('button', { class: 'tool-btn', attrs: { 'aria-label': 'Edit Points', title: 'Edit Points' }, on: { click: () => {
     doc.editPoints = !doc.editPoints;
+    if (doc.editPoints) doc.moveLayer = false;
     updateChrome();
     view.requestDraw();
   } } }, icon('nodes', 22));
@@ -343,6 +356,7 @@ export function glyphEditorPage(project: Project, startIndex: number): PageSpec 
     h('div', { class: 'tool-group' }, toolButtons.select, toolButtons.pen, toolButtons.brush, toolButtons.monoline, toolButtons.eraser, imageBtn),
     widthGroup,
     curveGroup,
+    moveLayerBtn,
     editPointsBtn,
     deleteBtn,
     nextBtn,
@@ -367,7 +381,12 @@ export function glyphEditorPage(project: Project, startIndex: number): PageSpec 
 
   function updateChrome(): void {
     for (const [name, btn] of Object.entries(toolButtons)) btn.classList.toggle('active', name === current);
-    if (current !== 'select') doc.editPoints = false;
+    if (current !== 'select') {
+      doc.editPoints = false;
+      doc.moveLayer = false;
+    }
+    moveLayerBtn.disabled = current !== 'select';
+    moveLayerBtn.classList.toggle('active', doc.moveLayer);
     const strokes = current === 'select' ? selectedStrokes() : [];
     // The bar never changes size (buttons would jump under the finger): unavailable controls are dimmed.
     widthSlider.disabled = false;

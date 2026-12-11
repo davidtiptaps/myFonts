@@ -33,6 +33,8 @@ export interface EditorDoc {
   selection: Selection[];
   /** Select tool shows and edits the nodes/handles of a single selected shape. */
   editPoints: boolean;
+  /** Select tool drags the whole active layer (all its shapes, or the reference image) from anywhere. */
+  moveLayer: boolean;
   /** Record an undo step, then apply the change, save and redraw. */
   commit(mutate: (g: Glyph) => void): void;
   /** Record an undo step before a drag that mutates the glyph live. */
@@ -117,6 +119,7 @@ type DragTarget =
   | { type: 'node'; sel: Selection; index: number }
   | { type: 'handle'; sel: Selection; index: number; which: 'in' | 'out' }
   | { type: 'shape' }
+  | { type: 'layer' }
   | { type: 'marquee'; from: Pt; to: Pt }
   | { type: 'advance' }
   | { type: 'refMove' }
@@ -183,6 +186,12 @@ export class SelectTool implements Tool {
 
   private hit(e: ToolEvent, view: EditorView): DragTarget | null {
     const near = (p: Pt): boolean => dist(view.toScreen(p), e.screen) <= HIT_PX;
+    // Move Layer mode: any drag moves the whole active layer.
+    if (this.doc.moveLayer) {
+      if (this.doc.shapes || this.doc.reference) return { type: 'layer' };
+      this.doc.blocked();
+      return null;
+    }
     // 0. An unlocked reference image: corners scale it (about the opposite corner), inside moves it.
     const ref = this.doc.reference;
     if (ref) {
@@ -252,6 +261,14 @@ export class SelectTool implements Tool {
     const ref = this.doc.reference;
     if (d.type === 'advance') {
       this.doc.glyph.advanceWidth = Math.max(0, Math.round(e.p.x));
+    } else if (d.type === 'layer') {
+      if (ref) {
+        ref.x += dx;
+        ref.y += dy;
+      } else if (g) {
+        for (const c of g.contours) for (const n of c.nodes) translateNode(n, dx, dy);
+        for (const s of g.strokes) for (const n of s.nodes) translateNode(n, dx, dy);
+      }
     } else if (d.type === 'refMove' || d.type === 'refScale') {
       if (!ref) return;
       if (d.type === 'refMove') {
