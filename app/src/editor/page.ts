@@ -370,10 +370,7 @@ export function glyphEditorPage(project: Project, startIndex: number): PageSpec 
     { class: 'tool-bar' },
     prevBtn,
     h('div', { class: 'tool-group' }, toolButtons.select, toolButtons.brush, toolButtons.monoline, toolButtons.eraser, imageBtn),
-    settingsBtn,
-    moveLayerBtn,
-    editPointsBtn,
-    deleteBtn,
+    h('div', { class: 'tool-group' }, settingsBtn, moveLayerBtn, editPointsBtn, deleteBtn),
     nextBtn,
   );
   const content = h('div', { class: 'editor' }, host, toolbar, settingsPop, pencilHint, flashEl, layerPanel.el);
