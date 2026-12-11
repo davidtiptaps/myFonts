@@ -1,14 +1,13 @@
-// Export page: font information, kerning, and the three exports (TTF, OTF, backup JSON).
+// Export page: font information, kerning, and the three exports (TTF, OTF; backups live in Settings).
 
 import type { Glyph } from '../editor/types.ts';
 import { exportShapes } from '../layers/model.ts';
 import type { FontMeta, Project } from '../library/model.ts';
-import { getProject, listGlyphs, listImages, putProject } from '../storage/index.ts';
+import { getProject, listGlyphs, putProject } from '../storage/index.ts';
 import { h } from '../ui/dom.ts';
 import { fieldRow, row, section } from '../ui/list.ts';
 import type { NavStack, PageSpec } from '../ui/nav.ts';
 import { showAlert } from '../ui/overlay.ts';
-import { backupFileName, blobToBase64, makeBackup } from './backup.ts';
 import { buildFont, collectGlyphs, exportFileName, type FontFormat } from './build.ts';
 import { deliverFile } from './deliver.ts';
 import { kerningPage } from './kerning.ts';
@@ -86,14 +85,6 @@ export function exportPage(nav: NavStack, project: Project): PageSpec {
       await deliverFile(new Uint8Array(bytes), exportFileName(project, format), format === 'ttf' ? 'font/ttf' : 'font/otf');
     });
 
-  const exportBackup = (): Promise<void> =>
-    run(async () => {
-      const [glyphs, images] = await Promise.all([listGlyphs(project.id), listImages(project.id)]);
-      const encoded = await Promise.all(images.map(async (i) => ({ id: i.id, type: i.blob.type, data: await blobToBase64(i.blob) })));
-      const backup = makeBackup(project, glyphs, encoded, __APP_VERSION__);
-      await deliverFile(JSON.stringify(backup), backupFileName(project.name), 'application/json');
-    });
-
   const refresh = async (): Promise<void> => {
     const fresh = await getProject(project.id);
     if (fresh) project.kerning = fresh.kerning ?? [];
@@ -116,7 +107,6 @@ export function exportPage(nav: NavStack, project: Project): PageSpec {
       'Export Font',
     ),
     summary,
-    section([row({ label: 'Export Backup (.json)', accessory: 'none', onClick: () => void exportBackup() })], 'Backup', 'A backup holds the editable drawings, layers, kerning and reference images of this font.'),
   );
 
   return { title: 'Export', content, onMount: () => void refresh(), onAppear: () => void refresh() };

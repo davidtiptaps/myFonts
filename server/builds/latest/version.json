@@ -1,1 +1,1 @@
-{ "version": "1.1.0", "notes": "Images stay as movable reference layers (trace to outline is optional), eraser tool, multi-select and reliable moving, steadier stroke width, no stray text file on export" }
+{ "version": "1.1.1", "notes": "Export page only exports fonts (backup stays in Settings); preview note updated" }

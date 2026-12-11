@@ -309,7 +309,7 @@ export function previewPage(project: Project): PageSpec {
         h('div', { class: 'row' }, h('span', { class: 'row-label fixed', text: 'Background' }), h('span', { class: 'pv-bgs' }, ...bgButtons, bgPicker)),
       ],
       'Type',
-      'Kerning is not applied yet; it arrives with font export.',
+      'Kerning pairs set on the Export page are applied here.',
     ),
   );
 
