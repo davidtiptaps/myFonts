@@ -9,7 +9,7 @@ import { eraseFrom } from './erase.ts';
 import { freehandContour, monolineStroke, outlinePolygon, smoothSamples, brushWidth, type InputSample } from './outline.ts';
 import type { DrawingLayer, ReferenceLayer } from '../layers/model.ts';
 import { bowNodes, classifyStroke, slideBend, type QuickShape } from './quickshape.ts';
-import { translateNode, type Glyph, type PathNode, type Pt, type Shapes, type Stroke } from './types.ts';
+import { rotateNodeFrom, rotatePt, translateNode, type Glyph, type PathNode, type Pt, type Shapes, type Stroke } from './types.ts';
 
 export interface Selection {
   kind: 'contour' | 'stroke';
@@ -124,15 +124,39 @@ type DragTarget =
   | { type: 'marquee'; from: Pt; to: Pt }
   | { type: 'advance' }
   | { type: 'refMove' }
-  | { type: 'refScale'; anchor: Pt };
+  | { type: 'refScale'; anchor: Pt }
+  | RotateDrag;
 
-/** Corners of a reference image (font units), counter-clockwise from bottom-left. */
-const refCorners = (r: ReferenceLayer): Pt[] => [
-  { x: r.x, y: r.y },
-  { x: r.x + r.width, y: r.y },
-  { x: r.x + r.width, y: r.y + r.height },
-  { x: r.x, y: r.y + r.height },
-];
+/** Rotating the selection, the whole layer or a reference image about `center`. Originals are kept so the drag never drifts. */
+interface RotateDrag {
+  type: 'rotate';
+  center: Pt;
+  startAngle: number;
+  /** Total rotation so far (radians), after snapping. */
+  angle: number;
+  /** Live node lists with copies of their starting values. */
+  items: { nodes: PathNode[]; orig: PathNode[] }[];
+  /** For a reference image: its starting rotation. */
+  refStart: number | null;
+}
+
+const ROTATE_SNAP = Math.PI / 12; // 15 degrees
+const ROTATE_SNAP_ZONE = (4 * Math.PI) / 180;
+const ROTATE_HANDLE_PX = 34;
+
+const refCenter = (r: ReferenceLayer): Pt => ({ x: r.x + r.width / 2, y: r.y + r.height / 2 });
+
+/** Corners of a reference image (font units, rotated), counter-clockwise from bottom-left. */
+const refCorners = (r: ReferenceLayer): Pt[] =>
+  [
+    { x: r.x, y: r.y },
+    { x: r.x + r.width, y: r.y },
+    { x: r.x + r.width, y: r.y + r.height },
+    { x: r.x, y: r.y + r.height },
+  ].map((p) => rotatePt(p.x, p.y, refCenter(r), r.rotation ?? 0));
+
+/** Wrap an angle to (-π, π]. */
+const wrapAngle = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
 
 const same = (a: Selection, b: Selection): boolean => a.kind === b.kind && a.index === b.index;
 
@@ -185,8 +209,60 @@ export class SelectTool implements Tool {
     return null;
   }
 
+  /**
+   * What the rotate handle would turn: the unlocked reference image, else the
+   * selected shapes (or the whole layer in Move Layer mode). Null = no handle.
+   * `stem` is the point the handle hangs from, `handle` the grab point (font units).
+   */
+  private rotateTarget(view: EditorView): { center: Pt; stem: Pt; handle: Pt; lists: PathNode[][]; ref: ReferenceLayer | null } | null {
+    const off = ROTATE_HANDLE_PX / view.scale;
+    const ref = this.doc.reference;
+    if (ref) {
+      const rot = ref.rotation ?? 0;
+      const center = refCenter(ref);
+      return {
+        center,
+        stem: rotatePt(center.x, center.y + ref.height / 2, center, rot),
+        handle: rotatePt(center.x, center.y + ref.height / 2 + off, center, rot),
+        lists: [],
+        ref,
+      };
+    }
+    const g = this.doc.shapes;
+    if (!g || this.doc.editPoints) return null;
+    let lists: PathNode[][];
+    let pts: Pt[];
+    if (this.doc.moveLayer) {
+      lists = [...g.contours.map((c) => c.nodes), ...g.strokes.map((s) => s.nodes)];
+      pts = [...g.contours.flatMap((c) => flatten(c.nodes, true, 8)), ...g.strokes.flatMap((s) => flatten(s.nodes, false, 8))];
+    } else if (this.doc.selection.length) {
+      lists = this.doc.selection.map((s) => nodesOf(g, s) ?? []);
+      pts = [];
+      for (const s of this.doc.selection) {
+        const b = shapeBounds(g, s);
+        if (b) pts.push({ x: b.minX, y: b.minY }, { x: b.maxX, y: b.maxY });
+      }
+    } else return null;
+    const b = boundsOf(pts);
+    if (!b || !lists.length) return null;
+    const center = { x: (b.minX + b.maxX) / 2, y: (b.minY + b.maxY) / 2 };
+    return { center, stem: { x: center.x, y: b.maxY }, handle: { x: center.x, y: b.maxY + off }, lists, ref: null };
+  }
+
   private hit(e: ToolEvent, view: EditorView): DragTarget | null {
     const near = (p: Pt): boolean => dist(view.toScreen(p), e.screen) <= HIT_PX;
+    // The rotate handle wins over everything under it.
+    const rt = this.rotateTarget(view);
+    if (rt && dist(view.toScreen(rt.handle), e.screen) <= HIT_PX + 6) {
+      return {
+        type: 'rotate',
+        center: rt.center,
+        startAngle: Math.atan2(e.p.y - rt.center.y, e.p.x - rt.center.x),
+        angle: 0,
+        items: rt.lists.map((nodes) => ({ nodes, orig: nodes.map((n) => ({ ...n })) })),
+        refStart: rt.ref ? rt.ref.rotation ?? 0 : null,
+      };
+    }
     // Move Layer mode: any drag moves the whole active layer.
     if (this.doc.moveLayer) {
       if (this.doc.shapes || this.doc.reference) return { type: 'layer' };
@@ -198,7 +274,8 @@ export class SelectTool implements Tool {
     if (ref) {
       const corners = refCorners(ref);
       for (let i = 0; i < 4; i++) if (near(corners[i] as Pt)) return { type: 'refScale', anchor: corners[(i + 2) % 4] as Pt };
-      if (e.p.x >= ref.x && e.p.x <= ref.x + ref.width && e.p.y >= ref.y && e.p.y <= ref.y + ref.height) return { type: 'refMove' };
+      const lp = rotatePt(e.p.x, e.p.y, refCenter(ref), -(ref.rotation ?? 0));
+      if (lp.x >= ref.x && lp.x <= ref.x + ref.width && lp.y >= ref.y && lp.y <= ref.y + ref.height) return { type: 'refMove' };
     }
     const advanceHit = Math.abs(view.toScreen({ x: this.doc.glyph.advanceWidth, y: 0 }).x - e.screen.x) <= HIT_PX;
     const g = this.doc.shapes;
@@ -260,7 +337,16 @@ export class SelectTool implements Tool {
     this.last = e.p;
     const g = this.doc.shapes;
     const ref = this.doc.reference;
-    if (d.type === 'advance') {
+    if (d.type === 'rotate') {
+      let a = wrapAngle(Math.atan2(e.p.y - d.center.y, e.p.x - d.center.x) - d.startAngle);
+      // Snap to 15° steps when close, so a straight upright shape is easy to get back.
+      const total = (d.refStart ?? 0) + a;
+      const snapped = Math.round(total / ROTATE_SNAP) * ROTATE_SNAP;
+      if (Math.abs(total - snapped) < ROTATE_SNAP_ZONE) a = snapped - (d.refStart ?? 0);
+      d.angle = a;
+      if (ref && d.refStart !== null) ref.rotation = d.refStart + a;
+      for (const item of d.items) item.nodes.forEach((n, i) => rotateNodeFrom(n, item.orig[i] as PathNode, d.center, a));
+    } else if (d.type === 'advance') {
       this.doc.glyph.advanceWidth = Math.max(0, Math.round(e.p.x));
     } else if (d.type === 'layer') {
       if (ref) {
@@ -277,11 +363,17 @@ export class SelectTool implements Tool {
         ref.y += dy;
       } else {
         // Uniform scale about the opposite corner: the larger of the two axis ratios wins.
+        // Work in the image's own (unrotated) frame around the fixed anchor corner, then rotate the new centre back.
+        const rot = ref.rotation ?? 0;
         const aspect = ref.width / ref.height;
-        const h = Math.max(10, Math.abs(e.p.y - d.anchor.y), Math.abs(e.p.x - d.anchor.x) / aspect);
+        const q = rotatePt(e.p.x, e.p.y, d.anchor, -rot);
+        const lx = q.x - d.anchor.x;
+        const ly = q.y - d.anchor.y;
+        const h = Math.max(10, Math.abs(ly), Math.abs(lx) / aspect);
         const w = h * aspect;
-        ref.x = e.p.x < d.anchor.x ? d.anchor.x - w : d.anchor.x;
-        ref.y = e.p.y < d.anchor.y ? d.anchor.y - h : d.anchor.y;
+        const centre = rotatePt(d.anchor.x + (lx < 0 ? -w : w) / 2, d.anchor.y + (ly < 0 ? -h : h) / 2, d.anchor, rot);
+        ref.x = centre.x - w / 2;
+        ref.y = centre.y - h / 2;
         ref.width = w;
         ref.height = h;
       }
@@ -380,6 +472,35 @@ export class SelectTool implements Tool {
       if (nodes) drawNodes(ctx, view, nodes, ink, bgColor(view), this.drag?.type === 'node' ? this.drag.index : null);
     }
     const d = this.drag;
+    // Rotate handle: a knob on a short stem above the selection / layer / image.
+    const rt = this.rotateTarget(view);
+    if (rt) {
+      const stem = view.toScreen(rt.stem);
+      const knob = view.toScreen(rt.handle);
+      strokePathStyle(ctx, ink, 1);
+      ctx.beginPath();
+      ctx.moveTo(stem.x, stem.y);
+      ctx.lineTo(knob.x, knob.y);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(knob.x, knob.y, 9, 0, Math.PI * 2);
+      ctx.fillStyle = d?.type === 'rotate' ? ink : bgColor(view);
+      ctx.fill();
+      ctx.stroke();
+      // Small circular arrow glyph inside the knob.
+      ctx.strokeStyle = d?.type === 'rotate' ? bgColor(view) : ink;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(knob.x, knob.y, 4, -Math.PI * 0.9, Math.PI * 0.45);
+      ctx.stroke();
+      if (d?.type === 'rotate') {
+        const deg = Math.round(((((d.refStart ?? 0) + d.angle) * 180) / Math.PI) * 10) / 10;
+        ctx.fillStyle = ink;
+        ctx.font = '600 13px -apple-system, system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(d.refStart !== null ? `${deg}°` : `${Math.round((d.angle * 180) / Math.PI)}°`, knob.x, knob.y - 16);
+      }
+    }
     if (d?.type === 'marquee') {
       const a = view.toScreen(d.from);
       const b = view.toScreen(d.to);

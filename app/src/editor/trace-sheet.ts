@@ -7,7 +7,7 @@ import { h } from '../ui/dom.ts';
 import { fieldRow, section } from '../ui/list.ts';
 import { presentSheet } from '../ui/overlay.ts';
 import { thresholdMask, vectorize } from './trace.ts';
-import type { Contour } from './types.ts';
+import { rotatePt, type Contour } from './types.ts';
 
 /** Images are traced at most this many pixels on the long side (speed vs. detail). */
 const MAX_TRACE_PX = 800;
@@ -65,7 +65,8 @@ export function openTraceSheet(source: CanvasImageSource, layer: ReferenceLayer,
     onDone: () => {
       // Pixel (y down) -> font units: the image fills the layer rectangle.
       const contours = vectorize(mask, w, hgt, {
-        toFont: (p) => ({ x: layer.x + (p.x / w) * layer.width, y: layer.y + layer.height - (p.y / hgt) * layer.height }),
+        toFont: (p) =>
+          rotatePt(layer.x + (p.x / w) * layer.width, layer.y + layer.height - (p.y / hgt) * layer.height, { x: layer.x + layer.width / 2, y: layer.y + layer.height / 2 }, layer.rotation ?? 0),
         minArea: 8,
       });
       for (const ct of contours) for (const n of ct.nodes) for (const key of ['x', 'y', 'ix', 'iy', 'ox', 'oy'] as const) n[key] = Math.round(n[key]);

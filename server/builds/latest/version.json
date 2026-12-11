@@ -1,1 +1,1 @@
-{ "version": "1.2.0", "notes": "Pen tool removed. Monoline QuickShape: hold at the end of a stroke to snap to a line or curve, then slide to bend it" }
+{ "version": "1.3.0", "notes": "Rotate selected shapes, a whole layer or an image with the knob above it (snaps to 15 degrees). Thickness is now remembered separately for Brush, Monoline and Eraser" }

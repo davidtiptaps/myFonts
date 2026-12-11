@@ -19,7 +19,8 @@ import { LayerPanel } from '../layers/panel.ts';
 
 type ToolName = 'select' | 'brush' | 'monoline' | 'eraser';
 const TOOL_KEY = 'myfonts.tool';
-const WIDTH_KEY = 'myfonts.brushWidth';
+const WIDTH_KEY = 'myfonts.brushWidth'; // legacy single shared width: seeds each tool once
+const widthKey = (t: string): string => `myfonts.width.${t}`;
 const ROUNDING_KEY = 'myfonts.monolineRounding';
 const SAVE_DELAY_MS = 400;
 const HISTORY_LIMIT = 100;
@@ -45,8 +46,15 @@ export function glyphEditorPage(project: Project, startIndex: number): PageSpec 
   let redoStack: Snapshot[] = [];
   let saveTimer = 0;
   let dirty = false;
-  // Brush width persists between sessions, as a fraction of the em.
-  let widthRatio = Number(localStorage.getItem(WIDTH_KEY)) || 0.08;
+  // Each tool remembers its own width between sessions, as a fraction of the em.
+  const legacyWidth = Number(localStorage.getItem(WIDTH_KEY)) || 0.08;
+  const widthRatios: Record<'brush' | 'monoline' | 'eraser', number> = { brush: legacyWidth, monoline: legacyWidth, eraser: legacyWidth };
+  for (const t of ['brush', 'monoline', 'eraser'] as const) {
+    const v = Number(localStorage.getItem(widthKey(t)));
+    if (v > 0) widthRatios[t] = v;
+  }
+  /** Width ratio of the tool in use (Select has none of its own: it shows the Brush width, used only for selected strokes). */
+  const toolWidthRatio = (): number => widthRatios[current === 'select' ? 'brush' : current];
   // Monoline rounding strength (smoothing + fit tolerance multiplier), persisted.
   const storedRounding = Number(localStorage.getItem(ROUNDING_KEY));
   let roundingStrength = localStorage.getItem(ROUNDING_KEY) !== null && Number.isFinite(storedRounding) ? storedRounding : 1;
@@ -100,7 +108,7 @@ export function glyphEditorPage(project: Project, startIndex: number): PageSpec 
       return roundingStrength;
     },
     get width() {
-      return Math.round(project.unitsPerEm * widthRatio);
+      return Math.round(project.unitsPerEm * toolWidthRatio());
     },
     /** Active layer when it is a visible, unlocked drawing layer. */
     get shapes() {
@@ -284,7 +292,7 @@ export function glyphEditorPage(project: Project, startIndex: number): PageSpec 
   // Stroke width slider. 0..1 maps to a width ratio with a squared curve so thin widths are easy to hit.
   const ratioOf = (v: number): number => Math.round((0.005 + 0.295 * v * v) * 1000) / 1000;
   const posOf = (ratio: number): number => Math.sqrt(Math.max(0, ratio - 0.005) / 0.295);
-  const widthSlider = h('input', { class: 'width-slider', attrs: { type: 'range', min: '0', max: '1', step: '0.01', 'aria-label': 'Stroke width', value: String(posOf(widthRatio)) } });
+  const widthSlider = h('input', { class: 'width-slider', attrs: { type: 'range', min: '0', max: '1', step: '0.01', 'aria-label': 'Stroke width', value: String(posOf(toolWidthRatio())) } });
   const widthValue = h('span', { class: 'width-value' });
   /** Selected monoline strokes: the slider edits these instead of the default width. */
   const selectedStrokes = (): Stroke[] => {
@@ -298,8 +306,10 @@ export function glyphEditorPage(project: Project, startIndex: number): PageSpec 
       for (const s of selectedStrokes()) s.width = Math.round(project.unitsPerEm * ratio);
       view.requestDraw();
     } else {
-      widthRatio = ratio;
-      localStorage.setItem(WIDTH_KEY, String(widthRatio));
+      if (current !== 'select') {
+        widthRatios[current] = ratio;
+        localStorage.setItem(widthKey(current), String(ratio));
+      }
     }
     showWidth();
   });
@@ -394,9 +404,10 @@ export function glyphEditorPage(project: Project, startIndex: number): PageSpec 
     moveLayerBtn.classList.toggle('active', doc.moveLayer);
     const strokes = current === 'select' ? selectedStrokes() : [];
     // The bar never changes size (buttons would jump under the finger): unavailable controls are dimmed.
-    widthSlider.disabled = false;
+    // Select has no width of its own: the slider only works while strokes are selected.
+    widthSlider.disabled = current === 'select' && strokes.length === 0;
     roundingRow.hidden = current !== 'monoline';
-    const shown = strokes[0] ? strokes[0].width / project.unitsPerEm : widthRatio;
+    const shown = strokes[0] ? strokes[0].width / project.unitsPerEm : toolWidthRatio();
     widthSlider.value = String(posOf(shown));
     showWidth();
     editPointsBtn.disabled = !(current === 'select' && doc.selection.length === 1);

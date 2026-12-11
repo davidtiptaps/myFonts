@@ -61,9 +61,11 @@ export function drawLayers(ctx: CanvasRenderingContext2D, glyph: Glyph, ink: str
     else {
       const img = image(layer.imageId);
       if (img) {
-        ctx.translate(layer.x, layer.y + layer.height);
+        // Rotate about the image centre, then flip (image rows run downward, font y runs up).
+        ctx.translate(layer.x + layer.width / 2, layer.y + layer.height / 2);
+        if (layer.rotation) ctx.rotate(layer.rotation);
         ctx.scale(1, -1);
-        ctx.drawImage(img, 0, 0, layer.width, layer.height);
+        ctx.drawImage(img, -layer.width / 2, -layer.height / 2, layer.width, layer.height);
       }
     }
     ctx.restore();

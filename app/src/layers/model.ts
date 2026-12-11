@@ -28,6 +28,8 @@ export interface ReferenceLayer extends LayerBase {
   y: number;
   width: number;
   height: number;
+  /** Rotation about the image centre in radians, counter-clockwise (absent = 0). */
+  rotation?: number;
 }
 
 export type Layer = DrawingLayer | ReferenceLayer;

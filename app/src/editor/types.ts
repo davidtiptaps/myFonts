@@ -101,3 +101,25 @@ export function translateNode(n: PathNode, dx: number, dy: number): void {
   n.ox += dx;
   n.oy += dy;
 }
+
+/** Rotate point (x, y) by angle `a` (radians, counter-clockwise, y up) about `c`. */
+export function rotatePt(x: number, y: number, c: Pt, a: number): Pt {
+  const cos = Math.cos(a);
+  const sin = Math.sin(a);
+  const dx = x - c.x;
+  const dy = y - c.y;
+  return { x: c.x + cos * dx - sin * dy, y: c.y + sin * dx + cos * dy };
+}
+
+/** Set `n` to `orig` rotated by `a` about `c` (point and both handles). Using the untouched original keeps drags drift-free. */
+export function rotateNodeFrom(n: PathNode, orig: PathNode, c: Pt, a: number): void {
+  const p = rotatePt(orig.x, orig.y, c, a);
+  const i = rotatePt(orig.ix, orig.iy, c, a);
+  const o = rotatePt(orig.ox, orig.oy, c, a);
+  n.x = p.x;
+  n.y = p.y;
+  n.ix = i.x;
+  n.iy = i.y;
+  n.ox = o.x;
+  n.oy = o.y;
+}
