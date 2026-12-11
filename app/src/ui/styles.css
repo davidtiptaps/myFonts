@@ -291,6 +291,7 @@ input { font: inherit; color: inherit; letter-spacing: inherit; -webkit-user-sel
 .tool-btn:active:not(.active):not(:disabled) { background: var(--fill); }
 .width-group { gap: 10px; }
 .width-dot { display: block; border-radius: 50%; background: var(--label); flex: none; }
+.width-label { font-size: 13px; color: var(--label); }
 .width-value { min-width: 28px; font-size: 13px; font-variant-numeric: tabular-nums; color: var(--label-2, var(--label)); }
 .width-slider { touch-action: none; width: 120px; accent-color: var(--label); }
 .bar-btn.on { background: var(--label); color: var(--bg2); }

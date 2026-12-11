@@ -25,6 +25,8 @@ export interface EditorDoc {
   readonly reference: ReferenceLayer | null;
   /** A drawing tool was used while the active layer can't take ink. */
   blocked(): void;
+  /** Pen handle strength: 0 = no curve, 1 = handles as dragged, up to 2 = very round. */
+  readonly curve: number;
   /** Stroke width in font units for Brush and Monoline. */
   readonly width: number;
   /** Selected shapes of the active drawing layer. */
@@ -454,11 +456,12 @@ export class PenTool implements Tool {
     const dx = e.p.x - n.x;
     const dy = e.p.y - n.y;
     if (Math.hypot(dx, dy) * (this.view?.scale ?? 1) < 4) return;
-    // Out handle follows the pen; in handle mirrors it through the node.
-    n.ox = Math.round(e.p.x);
-    n.oy = Math.round(e.p.y);
-    n.ix = Math.round(n.x - dx);
-    n.iy = Math.round(n.y - dy);
+    // Out handle follows the pen (scaled by the Curve slider); in handle mirrors it through the node.
+    const k = this.doc.curve;
+    n.ox = Math.round(n.x + dx * k);
+    n.oy = Math.round(n.y + dy * k);
+    n.ix = Math.round(n.x - dx * k);
+    n.iy = Math.round(n.y - dy * k);
     n.smooth = true;
   }
 
