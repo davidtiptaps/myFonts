@@ -112,6 +112,7 @@ Read this file instead of the original spec. Keep it up to date after every deli
   (semver) and `app/package.json` version, commit, push.
 
 ## Changelog
+- v1.1.2: double-tap/page zoom off (viewport, touch-action: manipulation, gesture* blocked in main.ts).
 - v1.1.1: Backup row removed from Export page (Settings only).
 - v1.1.0: iPad feedback — image = movable reference (trace optional), eraser, multi-select/move fix, width slider (squared scale, edits selected strokes only, bar never resizes), share sheet no longer sends title (iOS added a .txt).
 

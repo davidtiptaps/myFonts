@@ -13,3 +13,7 @@ if (root) {
   const nav = new NavStack(root);
   void nav.push(libraryPage(nav), false);
 }
+
+// iPad Safari ignores user-scalable=no, so also block its page-zoom gestures
+// (pinch); double-tap zoom is off via touch-action: manipulation. The editor canvas does its own pinch/pan with Pointer Events.
+for (const type of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(type, (e) => e.preventDefault(), { passive: false });

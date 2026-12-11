@@ -26,6 +26,7 @@
 
 * { box-sizing: border-box; }
 html, body {
+  touch-action: manipulation; /* no double-tap zoom; panels and the canvas set their own touch-action */
   margin: 0;
   height: 100%;
   overflow: hidden;
