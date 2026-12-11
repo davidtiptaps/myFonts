@@ -9,7 +9,7 @@ import { barButton, type PageHandle, type PageSpec } from '../ui/nav.ts';
 import { confirmDestructive, promptText, showAlert, showMenu } from '../ui/overlay.ts';
 import { EditorView, type Tool } from './canvas.ts';
 import { boundsOf, flatten } from './geometry.ts';
-import { BrushTool, EraserTool, MonolineTool, PenTool, SelectTool, type EditorDoc, type Selection } from './tools.ts';
+import { BrushTool, EraserTool, MonolineTool, SelectTool, type EditorDoc, type Selection } from './tools.ts';
 import { openTraceSheet } from './trace-sheet.ts';
 import { emptyGlyph, glyphStatus, hasShapes, type Glyph, type Stroke } from './types.ts';
 import { makeId } from '../library/model.ts';
@@ -17,10 +17,9 @@ import { baseName, loadImage, pickFile, pickPdfPage, prepareImage, type Prepared
 import { drawingLayers, exportShapes, findLayer, newReferenceLayer, type ReferenceLayer } from '../layers/model.ts';
 import { LayerPanel } from '../layers/panel.ts';
 
-type ToolName = 'select' | 'pen' | 'brush' | 'monoline' | 'eraser';
+type ToolName = 'select' | 'brush' | 'monoline' | 'eraser';
 const TOOL_KEY = 'myfonts.tool';
 const WIDTH_KEY = 'myfonts.brushWidth';
-const CURVE_KEY = 'myfonts.penCurve';
 const ROUNDING_KEY = 'myfonts.monolineRounding';
 const SAVE_DELAY_MS = 400;
 const HISTORY_LIMIT = 100;
@@ -48,9 +47,6 @@ export function glyphEditorPage(project: Project, startIndex: number): PageSpec 
   let dirty = false;
   // Brush width persists between sessions, as a fraction of the em.
   let widthRatio = Number(localStorage.getItem(WIDTH_KEY)) || 0.08;
-  // Pen curve strength (handle length multiplier), persisted.
-  const storedCurve = Number(localStorage.getItem(CURVE_KEY));
-  let curveStrength = localStorage.getItem(CURVE_KEY) !== null && Number.isFinite(storedCurve) ? storedCurve : 1;
   // Monoline rounding strength (smoothing + fit tolerance multiplier), persisted.
   const storedRounding = Number(localStorage.getItem(ROUNDING_KEY));
   let roundingStrength = localStorage.getItem(ROUNDING_KEY) !== null && Number.isFinite(storedRounding) ? storedRounding : 1;
@@ -100,9 +96,6 @@ export function glyphEditorPage(project: Project, startIndex: number): PageSpec 
       return glyph;
     },
     project,
-    get curve() {
-      return curveStrength;
-    },
     get rounding() {
       return roundingStrength;
     },
@@ -261,15 +254,13 @@ export function glyphEditorPage(project: Project, startIndex: number): PageSpec 
   // ---- tools
   const tools: Record<ToolName, Tool> = {
     select: new SelectTool(doc).bind(view),
-    pen: new PenTool(doc).bind(view),
     brush: new BrushTool(doc).bind(view),
     monoline: new MonolineTool(doc).bind(view),
     eraser: new EraserTool(doc),
   };
   const storedTool = localStorage.getItem(TOOL_KEY);
-  let current: ToolName = storedTool === 'select' || storedTool === 'pen' || storedTool === 'monoline' || storedTool === 'eraser' ? storedTool : 'brush';
+  let current: ToolName = storedTool === 'select' || storedTool === 'monoline' || storedTool === 'eraser' ? storedTool : 'brush';
   const setTool = (name: ToolName): void => {
-    if (current === 'pen') (tools.pen as PenTool).finish();
     current = name;
     localStorage.setItem(TOOL_KEY, name);
     view.tool = tools[name];
@@ -285,7 +276,6 @@ export function glyphEditorPage(project: Project, startIndex: number): PageSpec 
     h('button', { class: 'tool-btn', attrs: { 'aria-label': label, title: label }, on: { click: () => setTool(name) } }, icon(ic, 24));
   const toolButtons: Record<ToolName, HTMLButtonElement> = {
     select: toolBtn('select', 'cursor', 'Select'),
-    pen: toolBtn('pen', 'penTool', 'Pen'),
     brush: toolBtn('brush', 'brush', 'Brush'),
     monoline: toolBtn('monoline', 'monoline', 'Monoline'),
     eraser: toolBtn('eraser', 'eraser', 'Eraser'),
@@ -319,13 +309,6 @@ export function glyphEditorPage(project: Project, startIndex: number): PageSpec 
   widthSlider.addEventListener('change', () => {
     if (editingStrokes()) afterChange();
   });
-  const curveSlider = h('input', { class: 'width-slider', attrs: { type: 'range', min: '0', max: '2', step: '0.05', 'aria-label': 'Curve strength', value: String(curveStrength) } });
-  const curveValue = h('span', { class: 'width-value', text: `${Math.round(curveStrength * 100)}%` });
-  curveSlider.addEventListener('input', () => {
-    curveStrength = Number(curveSlider.value);
-    localStorage.setItem(CURVE_KEY, String(curveStrength));
-    curveValue.textContent = `${Math.round(curveStrength * 100)}%`;
-  });
   const roundingSlider = h('input', { class: 'width-slider', attrs: { type: 'range', min: '0', max: '2', step: '0.05', 'aria-label': 'Monoline smoothing', value: String(roundingStrength) } });
   const roundingValue = h('span', { class: 'width-value', text: `${Math.round(roundingStrength * 100)}%` });
   roundingSlider.addEventListener('input', () => {
@@ -341,13 +324,12 @@ export function glyphEditorPage(project: Project, startIndex: number): PageSpec 
     const px = Math.max(3, Math.min(30, project.unitsPerEm * ratio * view.scale));
     widthDot.style.width = widthDot.style.height = `${px}px`;
   }
-  // Tool settings popover (above the toolbar): Thickness always; Curve for Pen; Smoothing for Monoline.
+  // Tool settings popover (above the toolbar): Thickness always; Smoothing for Monoline.
   const settingRow = (label: string, ...rest: (HTMLElement | null)[]): HTMLElement =>
     h('div', { class: 'tool-setting-row' }, h('span', { class: 'width-label', text: label }), ...rest.filter((x): x is HTMLElement => x !== null));
   const widthRow = settingRow('Thickness', widthDot, widthSlider, widthValue);
-  const curveRow = settingRow('Curve', curveSlider, curveValue);
   const roundingRow = settingRow('Smoothing', roundingSlider, roundingValue);
-  const settingsPop = h('div', { class: 'tool-settings' }, widthRow, curveRow, roundingRow);
+  const settingsPop = h('div', { class: 'tool-settings' }, widthRow, roundingRow);
   settingsPop.hidden = true;
   const settingsBtn = h('button', { class: 'tool-btn', attrs: { 'aria-label': 'Tool Settings', title: 'Tool settings' }, on: { click: () => {
     settingsPop.hidden = !settingsPop.hidden;
@@ -377,7 +359,7 @@ export function glyphEditorPage(project: Project, startIndex: number): PageSpec 
     'div',
     { class: 'tool-bar' },
     prevBtn,
-    h('div', { class: 'tool-group' }, toolButtons.select, toolButtons.pen, toolButtons.brush, toolButtons.monoline, toolButtons.eraser, imageBtn),
+    h('div', { class: 'tool-group' }, toolButtons.select, toolButtons.brush, toolButtons.monoline, toolButtons.eraser, imageBtn),
     settingsBtn,
     moveLayerBtn,
     editPointsBtn,
@@ -413,7 +395,6 @@ export function glyphEditorPage(project: Project, startIndex: number): PageSpec 
     const strokes = current === 'select' ? selectedStrokes() : [];
     // The bar never changes size (buttons would jump under the finger): unavailable controls are dimmed.
     widthSlider.disabled = false;
-    curveRow.hidden = current !== 'pen';
     roundingRow.hidden = current !== 'monoline';
     const shown = strokes[0] ? strokes[0].width / project.unitsPerEm : widthRatio;
     widthSlider.value = String(posOf(shown));
@@ -500,7 +481,6 @@ export function glyphEditorPage(project: Project, startIndex: number): PageSpec 
 
   /** Add Image: keep the whole picture as a reference layer you can move, resize and fade. */
   async function addImage(): Promise<void> {
-    if (current === 'pen') (tools.pen as PenTool).finish();
     const file = await pickFile('image/png,image/jpeg,image/svg+xml,image/*');
     if (!file) return;
     try {
@@ -516,7 +496,6 @@ export function glyphEditorPage(project: Project, startIndex: number): PageSpec 
 
   /** Optional: vectorize the active (or first) reference image into the drawing layer, where it sits. */
   function traceToOutline(): void {
-    if (current === 'pen') (tools.pen as PenTool).finish();
     const active = findLayer(glyph, glyph.activeLayerId);
     const ref = active?.kind === 'reference' ? active : glyph.layers.find((l): l is ReferenceLayer => l.kind === 'reference');
     const img = ref ? view.images.get(ref.imageId) : undefined;
@@ -557,7 +536,6 @@ export function glyphEditorPage(project: Project, startIndex: number): PageSpec 
   async function go(delta: number): Promise<void> {
     const next = index + delta;
     if (next < 0 || next >= GLYPH_SET.length) return;
-    if (current === 'pen') (tools.pen as PenTool).finish();
     await save();
     await load(next);
   }
@@ -571,8 +549,7 @@ export function glyphEditorPage(project: Project, startIndex: number): PageSpec 
       if (e.shiftKey) redo();
       else undo();
     } else if ((e.key === 'Backspace' || e.key === 'Delete') && doc.selection.length) deleteSelection();
-    else if (e.key === 'Enter' && current === 'pen') (tools.pen as PenTool).finish();
-    else if (!mod && (e.key === 'v' || e.key === 'p' || e.key === 'b' || e.key === 'm' || e.key === 'e')) setTool(({ v: 'select', p: 'pen', b: 'brush', m: 'monoline', e: 'eraser' } as const)[e.key]);
+    else if (!mod && (e.key === 'v' || e.key === 'b' || e.key === 'm' || e.key === 'e')) setTool(({ v: 'select', b: 'brush', m: 'monoline', e: 'eraser' } as const)[e.key]);
   };
   document.addEventListener('keydown', onKey);
   // Save when the app goes to the background; iOS may kill it without warning.
@@ -596,8 +573,7 @@ export function glyphEditorPage(project: Project, startIndex: number): PageSpec 
       void load(index);
     },
     onDestroy: () => {
-      if (current === 'pen') (tools.pen as PenTool).finish();
-      void save();
+        void save();
       document.removeEventListener('keydown', onKey);
       document.removeEventListener('visibilitychange', onHide);
       view.destroy();

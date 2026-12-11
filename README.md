@@ -2,7 +2,7 @@
 
 Make your own fonts on an iPad. myFonts is a Progressive Web App (installed to the Home Screen from Safari) with Apple Pencil drawing, and a small Node server that runs on a Windows 11 laptop to host the app and back up your fonts over [Tailscale](https://tailscale.com).
 
-- **Draw** all 88 glyphs (A–Z, a–z, 0–9, punctuation, space) with four tools: freehand brush, Bezier pen, monoline stroke and bitmap trace.
+- **Draw** all 88 glyphs (A–Z, a–z, 0–9, punctuation, space) with freehand brush, monoline stroke (hold at the end of a stroke to snap it to a line or curve, then slide to bend it) and bitmap trace.
 - **Layers**: trace over reference images or PDF pages, then draw on drawing layers.
 - **Preview** typed text in your font and share a screenshot.
 - **Export** TrueType (.ttf) or OpenType/CFF (.otf) with metadata and kerning, plus a JSON backup.

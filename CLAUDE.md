@@ -32,8 +32,8 @@ Read this file instead of the original spec. Keep it up to date after every deli
     (`fitCubics`, `fitNodes` with corner split); `outline.ts` variable-width offset outline (round
     joins/caps), `freehandContour`, `monolineStroke`, `expandStroke` (use for export), `orient`;
     `trace.ts` threshold → pixel-edge loops → corner split + smoothing → fit, holes by nesting.
-    `canvas.ts` EditorView (view transform, guides, Pencil rules: once a pen is seen fingers only
-    pan/pinch; touches ignored while pen down; coalesced events). `tools.ts` Select/Pen/Brush/Monoline/Eraser (Select: `doc.selection` is an array; drag a shape moves all selected, drag empty space = marquee, nodes/handles only in "Edit Points" mode `doc.editPoints`); `erase.ts` rasterizes touched shapes, cuts the sweep, re-traces (no clipping lib);
+    `quickshape.ts` pure QuickShape math (classify line/arc/smooth, bend slide, bow nodes); `canvas.ts` EditorView (view transform, guides, Pencil rules: once a pen is seen fingers only
+    pan/pinch; touches ignored while pen down; coalesced events). `tools.ts` Select/Brush/Monoline/Eraser (Select: `doc.selection` is an array; drag a shape moves all selected, drag empty space = marquee, nodes/handles only in "Edit Points" mode `doc.editPoints`); `erase.ts` rasterizes touched shapes, cuts the sweep, re-traces (no clipping lib);
     `trace-sheet.ts` optional "Trace Image to Outline" (glyph ⋯ menu) of a reference layer, placed where the image sits; the toolbar picture button adds an unlocked reference layer; `page.ts` editor page (undo/redo, auto-save 400 ms, fires `myfonts:glyph-saved`);
     `grid.ts` glyph grid. NavStack `fullBleed` pages have no large title and no edge swipe.
   - `storage/glyphs.ts` list/get/putGlyph (putGlyph also updates project glyphCount/updatedAt; reads run
@@ -95,7 +95,7 @@ Read this file instead of the original spec. Keep it up to date after every deli
 - Font: system stack (`-apple-system`). iOS controls: large titles, inset grouped lists, sheets, translucent bars.
 - Canvas: `touch-action: none`, Pointer Events, Pencil pressure/tilt, ignore touch while pen active.
 - Glyphs: A–Z, a–z, 0–9, `. , ; : ! ? ' " - _ ( ) [ ] { } / @ & # % + = * $` and space. UPM 1000 default, per project.
-- Drawing: freehand (smoothed, curve-fit), Bezier pen, monoline stroke expanded to outline, bitmap trace (potrace-style).
+- Drawing: freehand (smoothed, curve-fit), monoline stroke expanded to outline, bitmap trace (potrace-style).
   Stored as editable vectors; cubic→quadratic for TTF. OTF uses CFF.
 - Layers: reference (locked by default) and drawing; no blend modes. PDF import via pdf.js.
 - Storage: IndexedDB; backups matter (iOS may clear storage).
@@ -112,6 +112,7 @@ Read this file instead of the original spec. Keep it up to date after every deli
   (semver) and `app/package.json` version, commit, push.
 
 ## Changelog
+- v1.2.0: Pen/Bezier tool removed (old glyph data unaffected; stored tool 'pen' falls back to Brush; Curve slider/`doc.curve`/`myfonts.penCurve` gone). Monoline QuickShape: hold ~450 ms still (6 px slop) at stroke end -> snaps to line / arc (single cubic, parabola fit) / smoothed path; while holding, slide across the chord to bend (arc follows pointer 1:1, <3% of chord snaps flat) or, for loops/S-curves, slide up/down to change smoothing; lift commits.
 - v1.1.5: Tool settings popover (sliders button in the toolbar): Thickness always, Curve for Pen, new Smoothing for Monoline (`doc.rounding`, 0-200%, persisted `myfonts.monolineRounding`; scales smoothing passes + fit tolerance in `monolineStroke`).
 - v1.1.4: Select tool "Move Layer" toggle (`doc.moveLayer`): drag anywhere moves the whole active drawing or reference layer.
 - v1.1.3: Pen "Curve" slider (0-200%, `doc.curve`, persisted `myfonts.penCurve`) scales dragged handle length; replaces the width slider while Pen is active.

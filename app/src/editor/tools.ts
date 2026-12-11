@@ -6,9 +6,10 @@ import type { Project } from '../library/model.ts';
 import type { EditorView, Tool, ToolEvent } from './canvas.ts';
 import { boundsOf, dist, distToSegment, flatten, pointInPolygon } from './geometry.ts';
 import { eraseFrom } from './erase.ts';
-import { freehandContour, monolineStroke, orient, outlinePolygon, smoothSamples, brushWidth, type InputSample } from './outline.ts';
+import { freehandContour, monolineStroke, outlinePolygon, smoothSamples, brushWidth, type InputSample } from './outline.ts';
 import type { DrawingLayer, ReferenceLayer } from '../layers/model.ts';
-import { node, translateNode, type Glyph, type PathNode, type Pt, type Shapes } from './types.ts';
+import { bowNodes, classifyStroke, slideBend, type QuickShape } from './quickshape.ts';
+import { translateNode, type Glyph, type PathNode, type Pt, type Shapes, type Stroke } from './types.ts';
 
 export interface Selection {
   kind: 'contour' | 'stroke';
@@ -25,8 +26,6 @@ export interface EditorDoc {
   readonly reference: ReferenceLayer | null;
   /** A drawing tool was used while the active layer can't take ink. */
   blocked(): void;
-  /** Pen handle strength: 0 = no curve, 1 = handles as dragged, up to 2 = very round. */
-  readonly curve: number;
   /** Monoline rounding/smoothing strength: 0 = keep the drawn line, 1 = default, up to 2 = very smooth. */
   readonly rounding: number;
   /** Stroke width in font units for Brush and Monoline. */
@@ -431,100 +430,6 @@ function roundNode(n: PathNode): void {
   n.oy = Math.round(n.oy);
 }
 
-// ------------------------------------------------------------------ Pen
-
-/**
- * Bezier pen, Illustrator-style: tap places a corner node; press and drag
- * pulls out symmetric handles (smooth node). Tapping the first node closes
- * the contour. Leaving the tool closes any path with 3+ nodes.
- */
-export class PenTool implements Tool {
-  private nodes: PathNode[] = [];
-  private dragging: PathNode | null = null;
-  private view: EditorView | null = null;
-
-  constructor(private readonly doc: EditorDoc) {}
-
-  bind(view: EditorView): this {
-    this.view = view;
-    return this;
-  }
-
-  get inProgress(): boolean {
-    return this.nodes.length > 0;
-  }
-
-  down(e: ToolEvent): void {
-    if (!this.doc.shapes) {
-      this.doc.blocked();
-      return;
-    }
-    const first = this.nodes[0];
-    if (first && this.nodes.length >= 2 && this.view && dist(this.view.toScreen(first), e.screen) <= HIT_PX) {
-      this.close();
-      return;
-    }
-    const n = node(Math.round(e.p.x), Math.round(e.p.y));
-    this.nodes.push(n);
-    this.dragging = n;
-  }
-
-  move(e: ToolEvent): void {
-    const n = this.dragging;
-    if (!n) return;
-    const dx = e.p.x - n.x;
-    const dy = e.p.y - n.y;
-    if (Math.hypot(dx, dy) * (this.view?.scale ?? 1) < 4) return;
-    // Out handle follows the pen (scaled by the Curve slider); in handle mirrors it through the node.
-    const k = this.doc.curve;
-    n.ox = Math.round(n.x + dx * k);
-    n.oy = Math.round(n.y + dy * k);
-    n.ix = Math.round(n.x - dx * k);
-    n.iy = Math.round(n.y - dy * k);
-    n.smooth = true;
-  }
-
-  up(): void {
-    this.dragging = null;
-  }
-
-  cancel(): void {
-    this.dragging = null;
-  }
-
-  /** Close the current path into a contour (or drop it if it has fewer than 3 nodes). */
-  finish(): void {
-    if (this.nodes.length >= 3) this.close();
-    else this.nodes = [];
-    this.view?.requestDraw();
-  }
-
-  private close(): void {
-    const nodes = this.nodes;
-    this.nodes = [];
-    this.dragging = null;
-    if (nodes.length < 2) return;
-    const g = this.doc.shapes;
-    if (!g) return;
-    this.doc.commit(() => {
-      // A contour inside an odd number of existing contours becomes a hole.
-      const probe = nodes[0] as PathNode;
-      const depth = g.contours.filter((c) => pointInPolygon(probe, flatten(c.nodes, true, 10))).length;
-      g.contours.push({ nodes: orient(nodes, depth % 2 === 1) });
-    });
-  }
-
-  drawOverlay(ctx: CanvasRenderingContext2D, view: EditorView): void {
-    if (!this.nodes.length) return;
-    const ink = view.palette().ink;
-    strokePathStyle(ctx, ink, 1.5);
-    ctx.beginPath();
-    tracePath(ctx, view, this.nodes, false);
-    ctx.stroke();
-    drawNodes(ctx, view, this.nodes, ink, bgColor(view), 0);
-  }
-}
-
 // ------------------------------------------------------------------ Brush & Monoline
 
 /** Freehand brush: pressure/tilt-sensitive, smoothed and curve-fitted on lift. */
@@ -586,10 +491,29 @@ export class BrushTool implements Tool {
   }
 }
 
-/** Monoline: constant-width stroke kept as an editable centerline. */
+/** Hold still this long at the end of a stroke to snap it (like Procreate's QuickShape). */
+const HOLD_MS = 450;
+/** Pointer drift (screen px) that still counts as holding still; Pencil jitter is a pixel or two. */
+const HOLD_SLOP = 6;
+/** Smooth-kind snap: this many screen px of vertical sliding sweep the smoothing strength over 0..2. */
+const SMOOTH_SLIDE_PX = 220;
+
+/**
+ * Monoline: constant-width stroke kept as an editable centerline.
+ * QuickShape: pause at the end of a stroke and it snaps to a clean line, arc or smoothed path.
+ * While still holding, slide to bend it (or, for a path, to change how smooth it is); lift to keep it.
+ */
 export class MonolineTool implements Tool {
   private points: Pt[] = [];
   private view: EditorView | null = null;
+  private holdTimer: ReturnType<typeof setTimeout> | null = null;
+  private holdAnchor: Pt | null = null;
+  private snapped: QuickShape | null = null;
+  /** Pointer (font units) and bend/smoothing at the moment of snapping; sliding is measured from here. */
+  private slideFrom: Pt | null = null;
+  private slideScreenY = 0;
+  private slideRounding = 1;
+  private bend = 0;
 
   constructor(private readonly doc: EditorDoc) {}
 
@@ -599,50 +523,111 @@ export class MonolineTool implements Tool {
   }
 
   down(e: ToolEvent): void {
+    this.reset();
     if (!this.doc.shapes) {
       this.doc.blocked();
-      this.points = [];
       return;
     }
     this.points = [e.p];
+    this.arm(e.screen);
   }
 
-  move(_e: ToolEvent, samples: ToolEvent[]): void {
+  move(e: ToolEvent, samples: ToolEvent[]): void {
     if (!this.points.length) return;
+    const snap = this.snapped;
+    if (snap && this.slideFrom) {
+      if (snap.kind === 'smooth') {
+        this.slideRounding = Math.min(2, Math.max(0, this.doc.rounding + (this.slideScreenY - e.screen.y) / SMOOTH_SLIDE_PX * 2));
+      } else {
+        this.bend = slideBend(snap, this.slideFrom, e.p);
+      }
+      return;
+    }
     for (const s of samples) this.points.push(s.p);
+    const anchor = this.holdAnchor;
+    // Moved away from where the hold started: restart the wait from here.
+    if (!anchor || Math.hypot(e.screen.x - anchor.x, e.screen.y - anchor.y) > HOLD_SLOP) this.arm(e.screen);
   }
 
   up(e: ToolEvent): void {
     if (!this.points.length) return;
-    this.points.push(e.p);
     const view = this.view;
+    const snap = this.snapped;
     const pts = this.points;
-    this.points = [];
+    const rounding = this.slideRounding;
+    const bend = this.bend;
+    this.reset();
     if (!view) return;
-    const stroke = monolineStroke(pts, this.doc.width, fitError(view) * 1.5, this.doc.rounding);
+    let stroke: Stroke | null;
+    if (snap && snap.kind !== 'smooth') {
+      stroke = { nodes: bowNodes(snap.a, snap.b, bend), width: this.doc.width };
+    } else {
+      if (!snap) pts.push(e.p);
+      stroke = monolineStroke(pts, this.doc.width, fitError(view) * 1.5, snap ? rounding : this.doc.rounding);
+    }
     if (stroke) {
       for (const n of stroke.nodes) roundNode(n);
       const g = this.doc.shapes;
-      if (g) this.doc.commit(() => g.strokes.push(stroke));
+      if (g) {
+        const s = stroke;
+        this.doc.commit(() => g.strokes.push(s));
+      }
     }
   }
 
   cancel(): void {
+    this.reset();
+  }
+
+  private reset(): void {
+    if (this.holdTimer) clearTimeout(this.holdTimer);
+    this.holdTimer = null;
+    this.holdAnchor = null;
+    this.snapped = null;
+    this.slideFrom = null;
     this.points = [];
   }
 
+  private arm(screen: Pt): void {
+    if (this.holdTimer) clearTimeout(this.holdTimer);
+    this.holdAnchor = screen;
+    this.holdTimer = setTimeout(() => this.snap(), HOLD_MS);
+  }
+
+  /** The hold elapsed: replace the drawn path by its clean shape. */
+  private snap(): void {
+    this.holdTimer = null;
+    if (this.snapped || this.points.length < 2 || !this.view) return;
+    const shape = classifyStroke(this.points);
+    this.snapped = shape;
+    this.bend = shape.bend;
+    this.slideRounding = this.doc.rounding;
+    this.slideFrom = this.points[this.points.length - 1] ?? shape.b;
+    this.slideScreenY = this.holdAnchor?.y ?? 0;
+    this.view.requestDraw();
+  }
+
+  /** Path to draw for the current state: the raw trail, or the snapped shape. */
   drawOverlay(ctx: CanvasRenderingContext2D, view: EditorView): void {
     if (!this.points.length) return;
     strokePathStyle(ctx, view.palette().ink, this.doc.width * view.scale);
     ctx.beginPath();
-    this.points.forEach((p, i) => {
-      const s = view.toScreen(p);
-      if (i === 0) ctx.moveTo(s.x, s.y);
-      else ctx.lineTo(s.x, s.y);
-    });
-    if (this.points.length === 1) {
-      const s = view.toScreen(this.points[0] as Pt);
-      ctx.lineTo(s.x + 0.01, s.y);
+    const snap = this.snapped;
+    if (snap && snap.kind !== 'smooth') {
+      tracePath(ctx, view, bowNodes(snap.a, snap.b, this.bend), false);
+    } else if (snap) {
+      const s = monolineStroke(this.points, this.doc.width, fitError(view) * 1.5, this.slideRounding);
+      if (s) tracePath(ctx, view, s.nodes, false);
+    } else {
+      this.points.forEach((p, i) => {
+        const s = view.toScreen(p);
+        if (i === 0) ctx.moveTo(s.x, s.y);
+        else ctx.lineTo(s.x, s.y);
+      });
+      if (this.points.length === 1) {
+        const s = view.toScreen(this.points[0] as Pt);
+        ctx.lineTo(s.x + 0.01, s.y);
+      }
     }
     ctx.stroke();
   }
