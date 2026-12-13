@@ -47,7 +47,7 @@ describe('buildFont', () => {
       }
       const font = opentype.parse(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer);
       expect(font.unitsPerEm).toBe(1000);
-      expect(font.glyphs.length).toBe(4); // .notdef, A, V, space
+      expect(font.glyphs.length).toBe(5); // .notdef, A, V, space, nbsp
       expect((font.names as any).windows?.fontFamily?.en).toBe('Test Font');
       expect((font.names as any).windows?.designer?.en).toBe('Tester');
       expect(font.outlinesFormat).toBe(format === 'ttf' ? 'truetype' : 'cff');
@@ -59,6 +59,20 @@ describe('buildFont', () => {
       expect(font.getKerningValue(v, a)).toBe(-60);
       expect(font.getKerningValue(a, a)).toBe(0);
       expect(font.hasChar('B')).toBe(false);
+    });
+  }
+
+  for (const format of ['ttf', 'otf'] as const) {
+    it(`always maps space and nbsp to empty glyphs with an advance (${format}), even if never drawn`, () => {
+      const { p } = fixture();
+      const bytes = buildFont(p, [glyph('p1', 'A', [square(50, 0, 500)])], format); // no space record at all
+      const font = opentype.parse(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer);
+      for (const ch of [' ', '\u00a0']) {
+        const g = font.charToGlyph(ch);
+        expect(g.index).not.toBe(0); // not .notdef
+        expect(g.path.commands.length).toBe(0); // zero contours
+        expect(g.advanceWidth).toBe(250); // 0.25 em default
+      }
     });
   }
 

@@ -111,6 +111,7 @@ Read this file instead of the original spec. Keep it up to date after every deli
   fails if package.json and version.json differ.
 
 ## Changelog
+- v1.9.5: Fix spaces showing as .notdef boxes in installed fonts: export always writes space (U+0020) and no-break space (U+00A0) as empty glyphs (default advance 0.25 em when the space glyph was never created or has width 0), even if the user never opened the space glyph. Space width is still set via the space glyph's Advance Width. Test in `export/build.test.ts`; "has ink" check ignores the synthesized space.
 - v1.9.4: Type Preview: export button offers PNG / SVG / PDF (`preview/vector.ts`, real outlines, strokes via expandStroke, annotations included). Letter colour: Auto (contrast) / black / blue / green / red presets + hue-ring/SB-disc picker sheet (`preview/color-picker.ts`, recents in localStorage `myfonts.colors`), saved per font in preview state (`ink`), used in preview and all exports. `preview/color.ts` pure helpers.
 - v1.9.3: Fonts toolbar button is a text "Export Template"; Import Sheet sample default has digits + punctuation, canvas widens to the whole sample inside `.pc-sample-scroll` (scrolls left-right at high Spacing).
 - v1.9.2: Import Sheet Smoothing defaults to 0 (lowest); Threshold already auto (Otsu), nothing is remembered between opens.

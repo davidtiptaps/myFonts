@@ -73,6 +73,20 @@ export function collectGlyphs(project: Project, glyphs: readonly Glyph[]): Expor
     if (loops.length === 0 && g.char !== ' ') continue;
     out.push({ name: glyphName(g.char), code: g.char.codePointAt(0) as number, advance: Math.max(0, Math.round(g.advanceWidth)), loops });
   }
+  // Space (U+0020) and no-break space (U+00A0) are ALWAYS exported, even if the user never opened or drew the space
+  // glyph; otherwise the OS finds no cmap entry and shows .notdef (a box) for every space. They have no contours.
+  // A missing or zero advance falls back to a quarter em.
+  const defaultSpace = Math.round(project.unitsPerEm * 0.25);
+  let space = out.find((g) => g.code === 0x20);
+  if (!space) {
+    space = { name: 'space', code: 0x20, advance: defaultSpace, loops: [] };
+    out.push(space);
+  }
+  if (space.advance <= 0) space.advance = defaultSpace;
+  if (space.loops.length > 0) space.loops = []; // a space never has ink
+  if (!out.some((g) => g.code === 0xa0)) out.push({ name: 'uni00A0', code: 0xa0, advance: space.advance, loops: [] });
+  // cmap segments must be in ascending code order (.notdef, with no code, stays first).
+  out.sort((a, b) => (a.code ?? -1) - (b.code ?? -1));
   return out;
 }
 
@@ -298,7 +312,7 @@ function otfTables(p: Project, list: readonly ExportGlyph[], kerning: readonly G
 /** Build the font file bytes. Throws if there is nothing to export. */
 export function buildFont(project: Project, glyphs: readonly Glyph[], format: FontFormat): Uint8Array {
   const list = collectGlyphs(project, glyphs);
-  if (list.length <= 1) throw new Error('Draw at least one glyph before exporting.');
+  if (!list.some((g) => g.loops.length > 0 && g.code !== undefined)) throw new Error('Draw at least one glyph before exporting.');
   const meta = project.meta ?? {};
   const pairs = gidPairs(list, project.kerning);
   return assemble(format === 'ttf' ? ttfTables(project, list, pairs, meta) : otfTables(project, list, pairs, meta), format);

@@ -1,4 +1,4 @@
 {
-  "version": "1.9.4",
-  "notes": "Type Preview: export as PNG, SVG or PDF vector; letter color disc picker with presets and recent colors"
+  "version": "1.9.5",
+  "notes": "Fix: spaces in exported fonts no longer show as boxes"
 }
