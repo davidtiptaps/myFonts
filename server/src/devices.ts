@@ -23,6 +23,8 @@ export interface DeviceMeta {
   lastSeen: number;
   lastSync: number | null;
   migratedFromSharedStore?: boolean;
+  /** Plain PIN, kept only so the server window can show it to the owner (the real check uses the hash). */
+  pinShown?: string;
 }
 
 export class Device {
@@ -116,14 +118,21 @@ export class DeviceRegistry {
   /** Checks the PIN for a known device, or registers a new one (taking over the old shared store when it fits). */
   resolve(id: string, pin: string, name: string | undefined): Resolved {
     const known = this.load(id);
-    if (known) return known.pin.isSet && known.pin.verify(pin) ? { ok: true, device: known, created: false, migrated: false } : { ok: false, reason: 'bad-pin' };
+    if (known) {
+      if (!(known.pin.isSet && known.pin.verify(pin))) return { ok: false, reason: 'bad-pin' };
+      if (known.meta.pinShown !== pin) {
+        known.meta.pinShown = pin; // fills in the PIN for devices registered before the server window showed PINs
+        known.save();
+      }
+      return { ok: true, device: known, created: false, migrated: false };
+    }
     if (!PIN_PATTERN.test(pin)) return { ok: false, reason: 'bad-pin' };
     if (readdirSync(this.root).length >= MAX_DEVICES) return { ok: false, reason: 'too-many' };
 
     const dir = join(this.root, id);
     mkdirSync(dir, { recursive: true });
     const now = Date.now();
-    const meta: DeviceMeta = { name: name ?? 'Device', createdAt: now, lastSeen: now, lastSync: null };
+    const meta: DeviceMeta = { name: name ?? 'Device', createdAt: now, lastSeen: now, lastSync: null, pinShown: pin };
 
     let migrated = false;
     if (this.hasUnclaimedStore) {

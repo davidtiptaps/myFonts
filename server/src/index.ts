@@ -32,6 +32,7 @@ const throttle = new Throttle();
 const registry = new DeviceRegistry(dataDir);
 
 const stamp = (t: number): string => new Date(t).toLocaleString();
+const pin4 = (d: { meta: { pinShown?: string } }): string => d.meta.pinShown ?? '(unknown until it next syncs)';
 const log = (msg: string): void => console.log(`[${new Date().toLocaleTimeString()}] ${msg}`);
 
 // ---- request helpers ----
@@ -88,7 +89,7 @@ function authorize(req: IncomingMessage, res: ServerResponse): { device: Device;
     return undefined;
   }
   keys.forEach((k) => throttle.ok(k));
-  if (r.created) log(`New device registered: "${r.device.meta.name}" (${id.slice(0, 8)})${r.migrated ? ' — took over the existing fonts and PIN.' : '.'}`);
+  if (r.created) log(`New device registered: "${r.device.meta.name}" (${id.slice(0, 8)}) PIN ${pin4(r.device)}${r.migrated ? ' — took over the existing fonts and PIN.' : '.'}`);
   return { device: r.device, name };
 }
 
@@ -121,8 +122,10 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, path: string
     }
     if (typeof newPin !== 'string' || !PIN_PATTERN.test(newPin)) return send(res, 400, { error: 'A PIN is exactly 4 digits.' });
     device.pin.set(newPin);
+    device.meta.pinShown = newPin;
+    device.save();
     device.touch(name, false);
-    log(`PIN changed for "${device.meta.name}".`);
+    log(`PIN changed for "${device.meta.name}": now ${newPin}.`);
     return send(res, 200, { ok: true });
   }
   const m = /^\/api\/projects\/([^/]+)$/.exec(path);
@@ -216,7 +219,7 @@ async function printStatus(scheme: string, host: string): Promise<void> {
   const online = ts.peers.filter((p) => p.Online).map((p) => p.HostName).filter(Boolean);
   console.log(`  Tailscale: ${ts.name ? `on (${ts.name})` : 'not detected'}${online.length ? `; online devices: ${online.join(', ')}` : ''}`);
   console.log(`  Registered devices (each has its own PIN and fonts): ${devices.length ? '' : 'none yet'}`);
-  for (const d of devices.slice(0, 10)) console.log(`    ${d.meta.name}  [${d.id.slice(0, 8)}]  ${d.store.list().length} fonts  last sync ${d.meta.lastSync ? stamp(d.meta.lastSync) : 'never'}`);
+  for (const d of devices.slice(0, 10)) console.log(`    ${d.meta.name}  [${d.id.slice(0, 8)}]  PIN ${pin4(d)}  ${d.store.list().length} fonts  last sync ${d.meta.lastSync ? stamp(d.meta.lastSync) : 'never'}`);
   if (registry.hasUnclaimedStore) console.log('  Existing fonts from before per-device sync are waiting: the first device to sync with its old PIN takes them over.');
   console.log('');
   console.log('  Press Ctrl+C or close this window to stop.');

@@ -1,4 +1,4 @@
 {
-  "version": "1.10.4",
-  "notes": "Space always counts as drawn and done (95 of 95)"
+  "version": "1.10.5",
+  "notes": "Server window shows each device's PIN"
 }
