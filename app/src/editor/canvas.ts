@@ -23,12 +23,15 @@ export interface ToolEvent {
   /** Radians above the surface; π/2 = upright. */
   altitude: number;
   pointerType: string;
+  /** Event time in ms (PointerEvent.timeStamp). */
+  t: number;
 }
 
 export interface Tool {
   down(e: ToolEvent): void;
   /** `samples` are the coalesced events since the last move (smooth Pencil input). */
-  move(e: ToolEvent, samples: ToolEvent[]): void;
+  /** `predicted` are the browser's guesses of where the pen goes next: for display only, never stored. */
+  move(e: ToolEvent, samples: ToolEvent[], predicted?: ToolEvent[]): void;
   up(e: ToolEvent): void;
   cancel(): void;
   drawOverlay(ctx: CanvasRenderingContext2D, view: EditorView): void;
@@ -227,6 +230,7 @@ export class EditorView {
       pressure: e.pointerType === 'pen' ? e.pressure : 0.5,
       altitude: altitudeOf(e),
       pointerType: e.pointerType,
+      t: e.timeStamp,
     };
   }
 
@@ -276,7 +280,8 @@ export class EditorView {
       if (e.pointerId !== this.drawingPointer) return;
       const coalesced = typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : [];
       const samples = (coalesced.length ? coalesced : [e]).map((ce) => this.event(ce));
-      this.tool?.move(this.event(e), samples);
+      const guessed = typeof e.getPredictedEvents === 'function' && e.pointerType === 'pen' ? e.getPredictedEvents().map((pe) => this.event(pe)) : [];
+      this.tool?.move(this.event(e), samples, guessed);
       this.requestDraw();
     });
     const end = (e: PointerEvent): void => {

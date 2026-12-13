@@ -43,9 +43,10 @@ describe('curve fitting', () => {
 
 describe('outlines', () => {
   it('brush width follows pressure and tilt', () => {
-    expect(brushWidth(100, 1, Math.PI / 2)).toBeCloseTo(100);
-    expect(brushWidth(100, 0, Math.PI / 2)).toBeCloseTo(25);
-    expect(brushWidth(100, 1, 0)).toBeCloseTo(250);
+    expect(brushWidth(100, 0.5, Math.PI / 2)).toBeCloseTo(100);
+    expect(brushWidth(100, 0, Math.PI / 2)).toBeCloseTo(30);
+    expect(brushWidth(100, 0.5, Math.PI / 4)).toBeCloseTo(100); // normal writing tilt does not widen
+    expect(brushWidth(100, 0.5, 0)).toBeCloseTo(220);
   });
   it('offsets a straight line into a stadium of the right size', () => {
     const poly = outlinePolygon([{ x: 0, y: 0, w: 20 }, { x: 100, y: 0, w: 20 }]);

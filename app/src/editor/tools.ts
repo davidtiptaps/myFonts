@@ -8,6 +8,7 @@ import { boundsOf, dist, distToSegment, flatten, pointInPolygon } from './geomet
 import { eraseFrom } from './erase.ts';
 import { freehandContour, monolineStroke, outlinePolygon, smoothSamples, brushWidth, type InputSample } from './outline.ts';
 import type { DrawingLayer, ReferenceLayer } from '../layers/model.ts';
+import { StrokeFilter, fixStartPressure, type RawSample } from './stabilize.ts';
 import { bowNodes, classifyStroke, slideBend, type QuickShape } from './quickshape.ts';
 import { rotateNodeFrom, rotatePt, translateNode, type Glyph, type PathNode, type Pt, type Shapes, type Stroke } from './types.ts';
 
@@ -553,9 +554,87 @@ function roundNode(n: PathNode): void {
 
 // ------------------------------------------------------------------ Brush & Monoline
 
-/** Freehand brush: pressure/tilt-sensitive, smoothed and curve-fitted on lift. */
+/**
+ * Live pen input for the drawing tools. Raw pointer events go through the
+ * stabiliser (stabilize.ts) as they arrive, so the path that is drawn while the
+ * pen moves is already the steadied path and is what gets kept on lift.
+ * Predicted events (where the browser thinks the pen goes next) only extend the
+ * on-screen preview to hide display latency; they are never stored.
+ */
+class StrokeInput {
+  samples: InputSample[] = [];
+  private filter: StrokeFilter | null = null;
+  private view: EditorView | null = null;
+
+  get active(): boolean {
+    return this.filter !== null;
+  }
+
+  begin(view: EditorView, e: ToolEvent, strength: number): void {
+    this.view = view;
+    this.filter = new StrokeFilter(strength);
+    this.samples = [];
+    this.add([e]);
+  }
+
+  private convert(f: RawSample): InputSample {
+    const p = (this.view as EditorView).toFont({ x: f.x, y: f.y });
+    return { x: p.x, y: p.y, pressure: f.pressure, altitude: f.altitude };
+  }
+
+  add(events: readonly ToolEvent[]): void {
+    const filter = this.filter;
+    if (!filter || !this.view) return;
+    for (const e of events) {
+      this.samples.push(this.convert(filter.push({ x: e.screen.x, y: e.screen.y, pressure: e.pressure, altitude: e.altitude, t: e.t })));
+    }
+  }
+
+  /** Pen lifted (or held still): let the line catch up with the real pen position. Idempotent. */
+  end(): InputSample[] {
+    const filter = this.filter;
+    if (filter && this.view) {
+      for (const f of filter.finish()) this.samples.push(this.convert(f));
+      fixStartPressure(this.samples);
+    }
+    return this.samples;
+  }
+
+  /** The filtered path ahead of the pen according to the browser's prediction (display only). */
+  ahead(predicted: readonly ToolEvent[] | undefined): InputSample[] {
+    if (!this.filter || !this.view || !predicted?.length) return [];
+    const f = this.filter.clone();
+    return predicted.map((e) => this.convert(f.push({ x: e.screen.x, y: e.screen.y, pressure: e.pressure, altitude: e.altitude, t: e.t })));
+  }
+
+  reset(): void {
+    this.filter = null;
+    this.samples = [];
+  }
+}
+
+/** Draw a polyline smoothly: quadratic curves through the midpoints, so no visible corners between samples. */
+function smoothPolyline(ctx: CanvasRenderingContext2D, pts: readonly Pt[]): void {
+  const first = pts[0];
+  if (!first) return;
+  ctx.moveTo(first.x, first.y);
+  if (pts.length === 1) {
+    ctx.lineTo(first.x + 0.01, first.y);
+    return;
+  }
+  for (let i = 1; i < pts.length - 1; i++) {
+    const a = pts[i] as Pt;
+    const b = pts[i + 1] as Pt;
+    ctx.quadraticCurveTo(a.x, a.y, (a.x + b.x) / 2, (a.y + b.y) / 2);
+  }
+  const last = pts[pts.length - 1] as Pt;
+  ctx.lineTo(last.x, last.y);
+}
+
+/** Freehand brush: pressure/tilt-sensitive, stabilised while drawing, curve-fitted on lift. */
 export class BrushTool implements Tool {
-  private samples: InputSample[] = [];
+  private readonly input = new StrokeInput();
+  private ahead: InputSample[] = [];
   private view: EditorView | null = null;
 
   constructor(private readonly doc: EditorDoc) {}
@@ -566,25 +645,27 @@ export class BrushTool implements Tool {
   }
 
   down(e: ToolEvent): void {
+    this.input.reset();
+    this.ahead = [];
     if (!this.doc.shapes) {
       this.doc.blocked();
-      this.samples = [];
       return;
     }
-    this.samples = [{ ...e.p, pressure: e.pressure, altitude: e.altitude }];
+    if (this.view) this.input.begin(this.view, e, this.doc.rounding);
   }
 
-  move(_e: ToolEvent, samples: ToolEvent[]): void {
-    if (!this.samples.length) return;
-    for (const s of samples) this.samples.push({ ...s.p, pressure: s.pressure, altitude: s.altitude });
+  move(_e: ToolEvent, samples: ToolEvent[], predicted?: ToolEvent[]): void {
+    if (!this.input.active) return;
+    this.input.add(samples);
+    this.ahead = this.input.ahead(predicted);
   }
 
-  up(e: ToolEvent): void {
-    if (!this.samples.length) return;
-    this.samples.push({ ...e.p, pressure: this.samples.at(-1)?.pressure ?? e.pressure, altitude: e.altitude });
+  up(): void {
+    if (!this.input.active) return;
+    const samples = this.input.end();
+    this.input.reset();
+    this.ahead = [];
     const view = this.view;
-    const samples = this.samples;
-    this.samples = [];
     if (!view) return;
     const contour = freehandContour(samples, this.doc.width, fitError(view));
     const g = this.doc.shapes;
@@ -592,14 +673,16 @@ export class BrushTool implements Tool {
   }
 
   cancel(): void {
-    this.samples = [];
+    this.input.reset();
+    this.ahead = [];
   }
 
-  /** Live preview: the raw offset outline (cheap), replaced by the fitted contour on lift. */
+  /** Live preview: the offset outline of the stabilised path (+ predicted tip), replaced by the fitted contour on lift. */
   drawOverlay(ctx: CanvasRenderingContext2D, view: EditorView): void {
-    if (!this.samples.length) return;
+    const all = [...this.input.samples, ...this.ahead];
+    if (!all.length) return;
     const w = this.doc.width;
-    const poly = outlinePolygon(smoothSamples(this.samples.map((s) => ({ x: s.x, y: s.y, w: brushWidth(w, s.pressure, s.altitude) })), w * 0.08));
+    const poly = outlinePolygon(smoothSamples(all.map((s) => ({ x: s.x, y: s.y, w: brushWidth(w, s.pressure, s.altitude) })), w * 0.08, 1));
     ctx.fillStyle = view.palette().ink;
     ctx.beginPath();
     poly.forEach((p, i) => {
@@ -626,6 +709,8 @@ const SMOOTH_SLIDE_PX = 220;
  */
 export class MonolineTool implements Tool {
   private points: Pt[] = [];
+  private readonly input = new StrokeInput();
+  private ahead: Pt[] = [];
   private view: EditorView | null = null;
   private holdTimer: ReturnType<typeof setTimeout> | null = null;
   private holdAnchor: Pt | null = null;
@@ -649,11 +734,12 @@ export class MonolineTool implements Tool {
       this.doc.blocked();
       return;
     }
-    this.points = [e.p];
+    if (this.view) this.input.begin(this.view, e, this.doc.rounding);
+    this.points = this.input.samples;
     this.arm(e.screen);
   }
 
-  move(e: ToolEvent, samples: ToolEvent[]): void {
+  move(e: ToolEvent, samples: ToolEvent[], predicted?: ToolEvent[]): void {
     if (!this.points.length) return;
     const snap = this.snapped;
     if (snap && this.slideFrom) {
@@ -664,16 +750,18 @@ export class MonolineTool implements Tool {
       }
       return;
     }
-    for (const s of samples) this.points.push(s.p);
+    this.input.add(samples);
+    this.ahead = this.input.ahead(predicted);
     const anchor = this.holdAnchor;
     // Moved away from where the hold started: restart the wait from here.
     if (!anchor || Math.hypot(e.screen.x - anchor.x, e.screen.y - anchor.y) > HOLD_SLOP) this.arm(e.screen);
   }
 
-  up(e: ToolEvent): void {
+  up(): void {
     if (!this.points.length) return;
     const view = this.view;
     const snap = this.snapped;
+    if (!snap) this.input.end();
     const pts = this.points;
     const rounding = this.slideRounding;
     const bend = this.bend;
@@ -683,7 +771,6 @@ export class MonolineTool implements Tool {
     if (snap && snap.kind !== 'smooth') {
       stroke = { nodes: bowNodes(snap.a, snap.b, bend), width: this.doc.width };
     } else {
-      if (!snap) pts.push(e.p);
       stroke = monolineStroke(pts, this.doc.width, fitError(view) * 1.5, snap ? rounding : this.doc.rounding);
     }
     if (stroke) {
@@ -706,7 +793,9 @@ export class MonolineTool implements Tool {
     this.holdAnchor = null;
     this.snapped = null;
     this.slideFrom = null;
+    this.input.reset();
     this.points = [];
+    this.ahead = [];
   }
 
   private arm(screen: Pt): void {
@@ -719,6 +808,7 @@ export class MonolineTool implements Tool {
   private snap(): void {
     this.holdTimer = null;
     if (this.snapped || this.points.length < 2 || !this.view) return;
+    this.input.end(); // the line catches up with the real pen position before it is classified
     const shape = classifyStroke(this.points);
     this.snapped = shape;
     this.bend = shape.bend;
@@ -740,15 +830,7 @@ export class MonolineTool implements Tool {
       const s = monolineStroke(this.points, this.doc.width, fitError(view) * 1.5, this.slideRounding);
       if (s) tracePath(ctx, view, s.nodes, false);
     } else {
-      this.points.forEach((p, i) => {
-        const s = view.toScreen(p);
-        if (i === 0) ctx.moveTo(s.x, s.y);
-        else ctx.lineTo(s.x, s.y);
-      });
-      if (this.points.length === 1) {
-        const s = view.toScreen(this.points[0] as Pt);
-        ctx.lineTo(s.x + 0.01, s.y);
-      }
+      smoothPolyline(ctx, [...this.points, ...this.ahead].map((p) => view.toScreen(p)));
     }
     ctx.stroke();
   }

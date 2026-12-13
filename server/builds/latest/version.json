@@ -1,1 +1,1 @@
-{ "version": "1.4.0", "notes": "Each device now has its own sync PIN and its own separate fonts on the server; set a Device Name under Settings > Sync. Restart the laptop server first." }
+{ "version": "1.5.0", "notes": "Better drawing: the line is steadied while you draw (what you see is what you keep), Smoothing slider now also on Brush, pen start/end hooks and thickness wobble fixed, lower latency on iPad." }

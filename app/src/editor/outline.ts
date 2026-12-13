@@ -32,16 +32,19 @@ const JOIN_MIN_RAD = (15 * Math.PI) / 180;
 const ARC_STEP = Math.PI / 10;
 
 /**
- * Brush width for one sample. Pressure maps through a soft curve so light
- * strokes still show (25% minimum). Tilting the Pencil toward the paper
- * widens the mark up to 2.5×, like shading with a pencil's side.
+ * Brush width for one sample. Pressure maps linearly from 30% (feather-light) to
+ * 170% (full press) of the thickness setting, so a medium press (0.5, also what a
+ * mouse or finger reports) gives exactly the thickness shown on the slider.
+ * Tilt only widens the mark when the Pencil is laid well over (below ~40° from the
+ * paper, like shading with the side of a pencil); normal writing angles don't change
+ * the width, which used to make strokes wobble in thickness.
  */
 export function brushWidth(base: number, pressure: number, altitude: number): number {
   const p = Math.min(1, Math.max(0, pressure));
-  const pressureFactor = 0.25 + 0.75 * Math.pow(p, 0.8);
-  const tilt = 1 - Math.min(1, Math.max(0, altitude / (Math.PI / 2)));
-  const tiltFactor = 1 + 1.5 * tilt * tilt;
-  return base * pressureFactor * tiltFactor;
+  const pressureFactor = 0.3 + 1.4 * p;
+  const deg = (altitude * 180) / Math.PI;
+  const t = Math.min(1, Math.max(0, (40 - deg) / 30));
+  return base * pressureFactor * (1 + 1.2 * t * t);
 }
 
 /**
@@ -145,7 +148,8 @@ export function polygonToContour(poly: readonly Pt[], error: number): Contour | 
 /** Freehand brush: samples (font units) → smoothed variable-width outline contour. */
 export function freehandContour(samples: readonly InputSample[], baseWidth: number, error: number): Contour | null {
   const withWidth = samples.map((s) => ({ x: s.x, y: s.y, w: brushWidth(baseWidth, s.pressure, s.altitude) }));
-  const smooth = smoothSamples(withWidth, Math.max(1, baseWidth * 0.08));
+  // The samples were already stabilised live (stabilize.ts); one light pass only evens out the spacing.
+  const smooth = smoothSamples(withWidth, Math.max(1, baseWidth * 0.08), 1);
   return polygonToContour(outlinePolygon(smooth), error);
 }
 
@@ -154,7 +158,7 @@ export function monolineStroke(samples: readonly Pt[], width: number, error: num
   // `rounding` (0..2, 1 = original behaviour): scales the averaging passes (wobble removal), the point
   // spacing and the curve-fit tolerance. 0 keeps the hand-drawn line almost as is; 2 rounds it heavily.
   const r = Math.max(0, rounding);
-  const smooth = smoothSamples(samples.map((s) => ({ ...s, w: width })), Math.max(1, width * 0.1 * r), Math.round(3 * r));
+  const smooth = smoothSamples(samples.map((s) => ({ ...s, w: width })), Math.max(1, width * 0.1 * r), Math.round(2 * r));
   error *= 0.4 + 0.6 * r;
   const first = smooth[0];
   if (!first) return null;

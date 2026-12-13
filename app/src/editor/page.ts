@@ -319,7 +319,7 @@ export function glyphEditorPage(project: Project, startIndex: number): PageSpec 
   widthSlider.addEventListener('change', () => {
     if (editingStrokes()) afterChange();
   });
-  const roundingSlider = h('input', { class: 'width-slider', attrs: { type: 'range', min: '0', max: '2', step: '0.05', 'aria-label': 'Monoline smoothing', value: String(roundingStrength) } });
+  const roundingSlider = h('input', { class: 'width-slider', attrs: { type: 'range', min: '0', max: '2', step: '0.05', 'aria-label': 'Smoothing', value: String(roundingStrength) } });
   const roundingValue = h('span', { class: 'width-value', text: `${Math.round(roundingStrength * 100)}%` });
   roundingSlider.addEventListener('input', () => {
     roundingStrength = Number(roundingSlider.value);
@@ -403,7 +403,7 @@ export function glyphEditorPage(project: Project, startIndex: number): PageSpec 
     // The bar never changes size (buttons would jump under the finger): unavailable controls are dimmed.
     // Select has no width of its own: the slider only works while strokes are selected.
     widthSlider.disabled = current === 'select' && strokes.length === 0;
-    roundingRow.hidden = current !== 'monoline';
+    roundingRow.hidden = current !== 'monoline' && current !== 'brush';
     const shown = strokes[0] ? strokes[0].width / project.unitsPerEm : toolWidthRatio();
     widthSlider.value = String(posOf(shown));
     showWidth();
