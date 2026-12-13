@@ -76,6 +76,67 @@ export function makeGpos(pairs: readonly GidPair[]): Uint8Array {
   return new Writer().u16(1).u16(0).u16(scriptOff).u16(featureOff).u16(lookupOff).raw(scriptList).raw(featureList).raw(lookupListBytes).done();
 }
 
+// ------------------------------------------------------------------------ GSUB
+
+/**
+ * GSUB for automatic ordinals. `digits` are the glyph ids of 0-9 that exist; `letters` maps a letter to
+ * [plain gid, superscript gid]; rules are letter pairs. Features 'calt' (on by default in layout engines
+ * that support it) and 'ordn' share lookup 0.
+ *   Lookup 0: chain context (type 6, format 3), one subtable per pair: backtrack = a digit,
+ *             input = the two letters, both replaced by Lookup 1.
+ *   Lookup 1: single substitution (type 1, format 2) plain letter -> superscript letter.
+ * Returns null when no rule can fire (no digits or no complete pair).
+ */
+export function makeGsub(digits: readonly number[], letters: ReadonlyMap<string, readonly [number, number]>, pairs: readonly (readonly [string, string])[]): Uint8Array | null {
+  const usable = pairs.filter(([a, b]) => letters.has(a) && letters.has(b));
+  if (digits.length === 0 || usable.length === 0) return null;
+  const coverage = (ids: readonly number[]): Uint8Array => {
+    const sorted = [...new Set(ids)].sort((a, b) => a - b);
+    const w = new Writer().u16(1).u16(sorted.length);
+    for (const g of sorted) w.u16(g);
+    return w.done();
+  };
+  const gid = (l: string, i: 0 | 1): number => (letters.get(l) as readonly [number, number])[i];
+
+  // Lookup 1: single substitution, coverage sorted by plain gid with matching substitutes.
+  const plain = [...letters.entries()].map(([, v]) => v).sort((a, b) => a[0] - b[0]);
+  const cov1 = coverage(plain.map((v) => v[0]));
+  const sub1 = new Writer().u16(2).u16(6 + 2 * plain.length).u16(plain.length);
+  for (const v of plain) sub1.u16(v[1]);
+  sub1.raw(cov1);
+  const lookup1 = new Writer().u16(1).u16(0).u16(1).u16(8).raw(sub1.done()).done();
+
+  // Lookup 0: one chain-context subtable per pair. Coverages follow the 16-byte-ish fixed header.
+  const subs = usable.map(([a, b]) => {
+    const cb = coverage(digits);
+    const c1 = coverage([gid(a, 0)]);
+    const c2 = coverage([gid(b, 0)]);
+    // format, backtrackCount, [off], inputCount, [off x2], lookaheadCount, substCount, 2 records
+    const head = 2 + 2 + 2 + 2 + 4 + 2 + 2 + 8;
+    const w = new Writer().u16(3).u16(1).u16(head).u16(2).u16(head + cb.length).u16(head + cb.length + c1.length);
+    w.u16(0).u16(2).u16(0).u16(1).u16(1).u16(1); // no lookahead; 2 records: (seq 0 -> lookup 1), (seq 1 -> lookup 1)
+    return w.raw(cb).raw(c1).raw(c2).done();
+  });
+  const lk0Head = 6 + 2 * subs.length;
+  const lookup0 = new Writer().u16(6).u16(0).u16(subs.length);
+  let off = lk0Head;
+  for (const s of subs) { lookup0.u16(off); off += s.length; }
+  for (const s of subs) lookup0.raw(s);
+  const l0 = lookup0.done();
+  const lookupList = new Writer().u16(2).u16(6).u16(6 + l0.length).raw(l0).raw(lookup1).done();
+
+  // Features (alphabetical tags): calt, ordn, each -> lookup 0.
+  const feature = new Writer().u16(0).u16(1).u16(0).done();
+  const featureList = new Writer().u16(2).tag('calt').u16(14).tag('ordn').u16(14 + feature.length).raw(feature).raw(feature).done();
+  const langSys = new Writer().u16(0).u16(0xffff).u16(2).u16(0).u16(1).done();
+  const script = new Writer().u16(4).u16(0).raw(langSys).done();
+  const scriptList = new Writer().u16(2).tag('DFLT').u16(14).tag('latn').u16(14 + script.length).raw(script).raw(script).done();
+  const scriptOff = 10;
+  const featureOff = scriptOff + scriptList.length;
+  const lookupOff = featureOff + featureList.length;
+  return new Writer().u16(1).u16(0).u16(scriptOff).u16(featureOff).u16(lookupOff).raw(scriptList).raw(featureList).raw(lookupList).done();
+}
+
 // ------------------------------------------------------------------ name table
 
 export interface NameRecords {
@@ -126,7 +187,7 @@ export function makeOs2(o: Os2Input): Uint8Array {
   w.i16(Math.round(em * 0.65)).i16(Math.round(em * 0.7)).i16(0).i16(Math.round(em * 0.48)); // superscript
   w.i16(Math.round(em * 0.05)).i16(Math.round(em * 0.26)).i16(0); // strikeout size/pos, family class
   w.raw([0, 0, 0, 0, 0, 0, 0, 0, 0, 0]); // panose: any
-  w.u32(1).u32(0).u32(0).u32(0); // ulUnicodeRange: Basic Latin
+  w.u32(3).u32(2).u32(0).u32(0); // ulUnicodeRange: Basic Latin + Latin-1 (bits 0,1), Currency Symbols (bit 33: euro)
   w.tag('MYFT').u16(sel).u16(o.firstChar).u16(o.lastChar);
   w.i16(o.ascender).i16(o.descender).i16(0);
   w.u16(Math.max(o.ascender, o.yMax)).u16(Math.max(-o.descender, -o.yMin, 0));

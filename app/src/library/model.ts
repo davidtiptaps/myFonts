@@ -7,6 +7,7 @@ export const GLYPH_SET: readonly string[] = [
   ...range('a', 'z'),
   ...range('0', '9'),
   ...`.,;:!?'"-_()[]{}/@&#%+=*$`,
+  ...'~\\€^<>©',
   ' ',
 ];
 

@@ -25,8 +25,8 @@ const C = {
   border: '#dcdcdc',
 };
 const FONT = '-apple-system, Helvetica, Arial, sans-serif';
-const INSTR_CELL = 62; // first of the three spare cells in the digits row
-const LEGEND_CELL = 90; // the spare cell after the symbols
+const INSTR_CELL = 94; // first of the spare cells in the last row (instructions span three)
+const LEGEND_CELL = 97; // the spare cell after them
 
 /** Greedy word wrap using the context's current font. */
 function wrap(ctx: CanvasRenderingContext2D, text: string, maxW: number): string[] {

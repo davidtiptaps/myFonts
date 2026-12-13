@@ -12,6 +12,8 @@ export interface PlacedShapes {
   /** Pen origin on the baseline, px from the page's top-left. */
   ox: number;
   oy: number;
+  /** Size multiplier (automatic ordinals draw at 0.6). */
+  scale?: number;
 }
 
 export interface VectorPage {
@@ -29,8 +31,9 @@ export interface VectorPage {
 type Seg = ['M', number, number] | ['C', number, number, number, number, number, number] | ['Z'];
 
 /** A glyph's closed outlines as page-space path segments. */
-function glyphSegs(p: PlacedShapes, k: number): Seg[] {
+function glyphSegs(p: PlacedShapes, k0: number): Seg[] {
   const out: Seg[] = [];
+  const k = k0 * (p.scale ?? 1);
   const X = (x: number): number => p.ox + x * k;
   const Y = (y: number): number => p.oy - y * k; // font y is up
   const loops: PathNode[][] = p.shapes.contours.map((c) => c.nodes);

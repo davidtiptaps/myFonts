@@ -6,7 +6,7 @@ import { PNG } from 'pngjs';
 import { describe, expect, it } from 'vitest';
 import { flatten } from '../editor/geometry.ts';
 import { createProject } from '../library/model.ts';
-import { blurLuma, blurSigmaFor, CELL_PX, cellGeometry, cellOrigin, lumaOf, otsuThreshold, SHEET_CELLS, SHEET_H, SHEET_W, traceCell, type TracedCell } from './sheet.ts';
+import { LEGACY_SHEET_ROWS, blurLuma, blurSigmaFor, CELL_PX, cellGeometry, cellOrigin, lumaOf, otsuThreshold, SHEET_CELLS, SHEET_H, SHEET_W, traceCell, type TracedCell } from './sheet.ts';
 import { smoothingToError } from './import-sheet.ts';
 
 const FIXTURE = new URL('./fixtures/sheet.png', import.meta.url);
@@ -16,10 +16,11 @@ const project = createProject({ name: 'T' }, 'p', 0, []);
 function resample(src: PNG): Uint8ClampedArray {
   const out = new Uint8ClampedArray(SHEET_W * SHEET_H * 4);
   const kx = src.width / SHEET_W;
-  const ky = src.height / SHEET_H;
+  const H7 = LEGACY_SHEET_ROWS * CELL_PX; // the fixture is an older 7-row sheet; rows below stay transparent (= paper)
+  const ky = src.height / H7;
   const w = (t: number): number[] => [(-t * t * t + 2 * t * t - t) / 2, (3 * t * t * t - 5 * t * t + 2) / 2, (-3 * t * t * t + 4 * t * t + t) / 2, (t * t * t - t * t) / 2];
   const px = (x: number, y: number, c: number): number => src.data[(Math.min(src.height - 1, Math.max(0, y)) * src.width + Math.min(src.width - 1, Math.max(0, x))) * 4 + c] as number;
-  for (let y = 0; y < SHEET_H; y++) {
+  for (let y = 0; y < H7; y++) {
     const sy = (y + 0.5) * ky - 0.5;
     const y0 = Math.floor(sy);
     const wy = w(sy - y0);

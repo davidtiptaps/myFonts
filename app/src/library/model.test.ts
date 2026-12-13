@@ -3,7 +3,7 @@ import { createProject, duplicateName, formatUpdated, GLYPH_SET, makeId, metrics
 
 describe('GLYPH_SET', () => {
   it('has letters, digits, the 25 punctuation marks and space, with no duplicates', () => {
-    expect(GLYPH_SET).toHaveLength(26 + 26 + 10 + 25 + 1);
+    expect(GLYPH_SET).toHaveLength(26 + 26 + 10 + 25 + 7 + 1);
     expect(new Set(GLYPH_SET).size).toBe(GLYPH_SET.length);
     expect(GLYPH_SET[0]).toBe('A');
     expect(GLYPH_SET.at(-1)).toBe(' ');

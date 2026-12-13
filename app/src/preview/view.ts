@@ -16,6 +16,7 @@ import { openColorPicker } from './color-picker.ts';
 import { PRESET_COLORS, isHex, pushRecent } from './color.ts';
 import { buildPdf, buildSvg, type VectorPage } from './vector.ts';
 import { drawInkStrokes, strokeHit, type InkStroke } from './ink.ts';
+import { SUP_LETTERS, SUP_SCALE, supLift } from '../export/ordinals.ts';
 import { inkFor, layoutText, previewFileName, type TextLayout } from './layout.ts';
 
 interface PreviewState {
@@ -88,10 +89,16 @@ export function previewPage(project: Project): PageSpec {
   const fallbackAdvance = (c: string): number => project.unitsPerEm * (c === ' ' ? 0.25 : 0.6);
   const advance = (c: string): number => glyphs.get(c)?.advance ?? fallbackAdvance(c);
   const pad = (): number => Math.max(16, state.size * 0.4);
+  /** Letters with a drawn glyph get an automatic superscript variant, as in the exported font. */
+  const hasInk = (c: string): boolean => {
+    const g = glyphs.get(c);
+    return (SUP_LETTERS as readonly string[]).includes(c) && !!g && (g.contours.length > 0 || g.strokes.length > 0);
+  };
+  const lift = (): number => supLift(project.capHeight);
 
   function relayout(): void {
     if (stageW <= 0) return;
-    layout = layoutText(state.text, { advance, unitsPerEm: project.unitsPerEm, size: state.size, tracking: state.tracking, maxWidth: stageW - pad() * 2, kern: (l, r) => kerns.get(l + r) ?? 0 });
+    layout = layoutText(state.text, { advance, unitsPerEm: project.unitsPerEm, size: state.size, tracking: state.tracking, maxWidth: stageW - pad() * 2, kern: (l, r) => kerns.get(l + r) ?? 0, ordinals: hasInk });
     stageH = Math.max(220, paneH, Math.ceil(pad() * 2 + layout.lineCount * state.size * state.spacing));
     stage.style.height = `${stageH}px`;
     paintText();
@@ -114,9 +121,9 @@ export function previewPage(project: Project): PageSpec {
     for (const g of layout.glyphs) {
       const shapes = glyphs.get(g.char);
       if (!shapes || (shapes.contours.length === 0 && shapes.strokes.length === 0)) continue;
-      const s = k * scale;
-      // Font units are y-up: flip y; origin = pen position on the baseline.
-      ctx.setTransform(s, 0, 0, -s, (pad() + g.x) * scale, (firstBaseline + g.line * lineH) * scale);
+      const s = k * scale * (g.sup ? SUP_SCALE : 1);
+      // Font units are y-up: flip y; origin = pen position on the baseline (raised for automatic ordinals).
+      ctx.setTransform(s, 0, 0, -s, (pad() + g.x) * scale, (firstBaseline + g.line * lineH - (g.sup ? lift() * k : 0)) * scale);
       drawInk(ctx, shapes, ink);
     }
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -376,7 +383,7 @@ export function previewPage(project: Project): PageSpec {
     for (const g of layout.glyphs) {
       const shapes = glyphs.get(g.char);
       if (!shapes || (shapes.contours.length === 0 && shapes.strokes.length === 0)) continue;
-      placed.push({ shapes, ox: pad() + g.x, oy: firstBaseline + g.line * lineH });
+      placed.push({ shapes, ox: pad() + g.x, oy: firstBaseline + g.line * lineH - (g.sup ? lift() * k : 0), ...(g.sup ? { scale: SUP_SCALE } : {}) });
     }
     return { width: stageW, height: stageH, bg: state.bg, ink: letterInk(), k, placed, annotations: strokes };
   }

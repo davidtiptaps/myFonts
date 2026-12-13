@@ -15,7 +15,9 @@ import type { Contour, Pt } from '../editor/types.ts';
 import type { Project } from '../library/model.ts';
 
 export const SHEET_COLS = 13;
-export const SHEET_ROWS = 7;
+/** Rows of the current template. Sheets made before v1.10 have LEGACY_SHEET_ROWS (the importer pads them with blank paper). */
+export const SHEET_ROWS = 8;
+export const LEGACY_SHEET_ROWS = 7;
 /** Cell edge in pixels at the canonical size (template and import both work at this size). */
 export const CELL_PX = 320;
 /** The exported template is drawn at this multiple of the canonical size (8320 x 4480). The importer works at any size by proportion. */
@@ -36,6 +38,8 @@ const upper = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'];
 const lower = [...'abcdefghijklmnopqrstuvwxyz'];
 const digits = [...'0123456789'];
 const symbols = [...`.,;:!?'"-_()[]{}/@&#%+=*$`];
+/** Added in v1.10. They fill the spare cells the old sheet had (62-64, 90) and then start an extra last row, so every older cell keeps its place. */
+const extras = [...'~\\€^<>©'];
 
 /** Sheet cells in reading order; null = spare cell. */
 export const SHEET_CELLS: readonly (string | null)[] = (() => {
@@ -44,6 +48,11 @@ export const SHEET_CELLS: readonly (string | null)[] = (() => {
     const rows = Math.ceil(group.length / SHEET_COLS);
     for (let i = 0; i < rows * SHEET_COLS; i++) out.push(group[i] ?? null);
   }
+  // Legacy layout is 7 rows (91 cells). Fill its spare cells 62-64 and 90 with the new symbols, the rest go in row 8.
+  const spare = [62, 63, 64, 90];
+  extras.slice(0, spare.length).forEach((c, i) => { out[spare[i] as number] = c; });
+  const rest = extras.slice(spare.length);
+  for (let i = 0; i < SHEET_COLS; i++) out.push(rest[i] ?? null);
   return out;
 })();
 
@@ -81,10 +90,16 @@ export function cellOrigin(index: number, cell = CELL_PX): Pt {
   return { x: (index % SHEET_COLS) * cell, y: Math.floor(index / SHEET_COLS) * cell };
 }
 
-/** Does an image of this size have the sheet's proportions (within 3%)? */
+/** How many rows of cells an image of this size holds (current 8, older sheets 7), or null when it is no sheet (proportions within 3%). */
+export function sheetRowsOf(w: number, h: number): number | null {
+  if (w <= 0 || h <= 0) return null;
+  for (const rows of [SHEET_ROWS, LEGACY_SHEET_ROWS]) if (Math.abs(w / h / (SHEET_COLS / rows) - 1) < 0.03) return rows;
+  return null;
+}
+
+/** Does an image of this size have the sheet's proportions (current or older sheet)? */
 export function looksLikeSheet(w: number, h: number): boolean {
-  if (w <= 0 || h <= 0) return false;
-  return Math.abs(w / h / (SHEET_W / SHEET_H) - 1) < 0.03;
+  return sheetRowsOf(w, h) !== null;
 }
 
 /** Brightness 0–255 of every pixel, composited over white (transparent = paper). */

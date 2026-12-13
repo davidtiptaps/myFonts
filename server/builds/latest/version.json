@@ -1,4 +1,4 @@
 {
-  "version": "1.9.7",
-  "notes": "Clearer export labels"
+  "version": "1.10.0",
+  "notes": "New symbols ~ \\ € ^ < > © (also on the Procreate template), and automatic raised ordinals: 1st 2nd 3rd 14th"
 }

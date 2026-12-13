@@ -13,7 +13,7 @@ import { h } from '../ui/dom.ts';
 import type { PathNode } from '../editor/types.ts';
 import { fieldRow, section } from '../ui/list.ts';
 import { presentSheet, showAlert } from '../ui/overlay.ts';
-import { blurLuma, blurSigmaFor, cellGeometry, looksLikeSheet, lumaOf, MAX_THRESHOLD, otsuThreshold, SHEET_CELLS, SHEET_COLS, SHEET_H, SHEET_ROWS, SHEET_W, sheetWidthOf, TEMPLATE_SCALE, traceCell, workCellFor, type TraceSettings, type TracedCell } from './sheet.ts';
+import { blurLuma, blurSigmaFor, cellGeometry, lumaOf, sheetRowsOf, MAX_THRESHOLD, otsuThreshold, SHEET_CELLS, SHEET_COLS, SHEET_H, SHEET_ROWS, SHEET_W, sheetWidthOf, TEMPLATE_SCALE, traceCell, workCellFor, type TraceSettings, type TracedCell } from './sheet.ts';
 
 const PREVIEW_CELL = 88;
 
@@ -47,7 +47,8 @@ export async function importProcreateSheet(project: Project, picked?: File): Pro
     await alertOk('Could Not Open Image', 'That file could not be read as an image.');
     return;
   }
-  if (!looksLikeSheet(img.naturalWidth, img.naturalHeight)) {
+  const srcRows = sheetRowsOf(img.naturalWidth, img.naturalHeight);
+  if (srcRows === null) {
     await alertOk(
       'Not the Template Sheet',
       `This image is ${img.naturalWidth} × ${img.naturalHeight}. The sheet should be ${SHEET_COLS} cells wide and ${SHEET_ROWS} tall (the template is ${SHEET_W * TEMPLATE_SCALE} × ${SHEET_H * TEMPLATE_SCALE}). Use Procreate Template in the font menu, draw inside its cells without changing the canvas size, then export a PNG.`,
@@ -66,9 +67,10 @@ export async function importProcreateSheet(project: Project, picked?: File): Pro
   if (!ctx) return;
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
-  const raw = new Uint8Array(workW * cell * SHEET_ROWS);
-  const srcRowH = img.naturalHeight / SHEET_ROWS;
-  for (let r = 0; r < SHEET_ROWS; r++) {
+  // Older 7-row sheets are padded with blank paper to the current 8 rows (their cells keep their places).
+  const raw = new Uint8Array(workW * cell * SHEET_ROWS).fill(255);
+  const srcRowH = img.naturalHeight / srcRows;
+  for (let r = 0; r < srcRows; r++) {
     ctx.fillStyle = '#fff';
     ctx.fillRect(0, 0, workW, cell);
     ctx.drawImage(img, 0, r * srcRowH, img.naturalWidth, srcRowH, 0, 0, workW, cell);

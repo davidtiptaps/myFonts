@@ -5,7 +5,11 @@
 // font units and `unitsPerEm` converts it to ems. Kerning (optional) shifts a glyph
 // by the pair value against the previous glyph on the same line.
 
+import { ordinalMask, SUP_SCALE } from '../export/ordinals.ts';
+
 export interface LayoutOptions {
+  /** Which letters have a superscript variant (drawn glyphs). When set, "1st 2nd 3rd 14th" lay out with raised small letters like the exported font. */
+  ordinals?: (char: string) => boolean;
   advance: (char: string) => number;
   unitsPerEm: number;
   size: number;
@@ -18,6 +22,8 @@ export interface LayoutOptions {
 
 export interface PlacedGlyph {
   char: string;
+  /** True for an automatic ordinal letter: drawn at SUP_SCALE and lifted. */
+  sup?: boolean;
   /** Left edge of the glyph's advance box, px from the left of the line. */
   x: number;
   /** Zero-based line index. */
@@ -31,7 +37,7 @@ export interface TextLayout {
 
 /** Greedy word wrap. Explicit "\n" always breaks; spaces that would overflow are dropped at the wrap. */
 export function layoutText(text: string, o: LayoutOptions): TextLayout {
-  const step = (c: string): number => (o.advance(c) / o.unitsPerEm + o.tracking) * o.size;
+  const step = (c: string, sup = false): number => ((o.advance(c) * (sup ? SUP_SCALE : 1)) / o.unitsPerEm + o.tracking) * o.size;
   const kernPx = (l: string | undefined, r: string): number => (l && o.kern ? (o.kern(l, r) / o.unitsPerEm) * o.size : 0);
   const glyphs: PlacedGlyph[] = [];
   let line = 0;
@@ -40,13 +46,20 @@ export function layoutText(text: string, o: LayoutOptions): TextLayout {
     if (pi > 0) line++;
     let x = 0;
     let prev: string | undefined; // previous character on this line
+    const paraChars = [...para];
+    const mask = o.ordinals ? ordinalMask(paraChars, o.ordinals) : [];
+    let at = 0; // index of the next character within paraChars
+    const supAt = (): boolean => mask[at] === true;
     // Tokens alternate runs of spaces and runs of non-space characters.
     for (const token of para.match(/ +|[^ ]+/g) ?? []) {
       const chars = [...token];
       const isSpace = token.startsWith(' ');
       let width = 0;
+      const base = at;
       chars.forEach((c, i) => {
-        width += step(c) + (i > 0 ? kernPx(chars[i - 1], c) : kernPx(prev, c));
+        const sup = mask[base + i] === true;
+        const before = i > 0 ? chars[i - 1] : prev;
+        width += step(c, sup) + (sup || mask[base + i - 1] === true ? 0 : kernPx(before, c));
       });
       if (isSpace) {
         for (const c of chars) {
@@ -63,6 +76,7 @@ export function layoutText(text: string, o: LayoutOptions): TextLayout {
           x += w;
           prev = c;
         }
+        at = base + chars.length;
         continue;
       }
       if (x > 0 && x + width > o.maxWidth) {
@@ -71,17 +85,19 @@ export function layoutText(text: string, o: LayoutOptions): TextLayout {
         prev = undefined;
       }
       for (const c of chars) {
-        const w = step(c);
+        const sup = supAt();
+        const w = step(c, sup);
         // A single word longer than the line: break inside it.
         if (x > 0 && x + w > o.maxWidth) {
           line++;
           x = 0;
           prev = undefined;
         }
-        x += kernPx(prev, c);
-        glyphs.push({ char: c, x, line });
+        x += sup || mask[at - 1] === true ? 0 : kernPx(prev, c);
+        glyphs.push(sup ? { char: c, sup, x, line } : { char: c, x, line });
         x += w;
         prev = c;
+        at++;
       }
     }
   }

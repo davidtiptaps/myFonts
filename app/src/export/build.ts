@@ -9,7 +9,8 @@ import type { Glyph } from '../editor/types.ts';
 import type { FontMeta, KernPair, Project } from '../library/model.ts';
 import { glyphLoops, toContours, trueTypeContours, type TtPoint } from './outline.ts';
 import { assemble, readTables, Writer, type Tables } from './sfnt.ts';
-import { makeGpos, makeKern, makeName, makeOs2, makePost, type GidPair } from './tables.ts';
+import { makeGpos, makeGsub, makeKern, makeName, makeOs2, makePost, type GidPair } from './tables.ts';
+import { ORDINAL_PAIRS, SUP_LETTERS, supLift, supLoops } from './ordinals.ts';
 
 export type FontFormat = 'ttf' | 'otf';
 
@@ -19,6 +20,7 @@ const PUNCT_NAMES: Record<string, string> = {
   '"': 'quotedbl', '-': 'hyphen', _: 'underscore', '(': 'parenleft', ')': 'parenright', '[': 'bracketleft', ']': 'bracketright',
   '{': 'braceleft', '}': 'braceright', '/': 'slash', '@': 'at', '&': 'ampersand', '#': 'numbersign', '%': 'percent', '+': 'plus',
   '=': 'equal', '*': 'asterisk', $: 'dollar',
+  '~': 'asciitilde', '\\': 'backslash', '€': 'Euro', '^': 'asciicircum', '<': 'less', '>': 'greater', '©': 'copyright',
 };
 const DIGIT_NAMES = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
 
@@ -41,7 +43,7 @@ export function exportFileName(project: Project, format: FontFormat): string {
 
 // ------------------------------------------------------------------- font model
 
-interface ExportGlyph {
+export interface ExportGlyph {
   name: string;
   /** Code point, or undefined for .notdef. */
   code: number | undefined;
@@ -88,6 +90,32 @@ export function collectGlyphs(project: Project, glyphs: readonly Glyph[]): Expor
   // cmap segments must be in ascending code order (.notdef, with no code, stays first).
   out.sort((a, b) => (a.code ?? -1) - (b.code ?? -1));
   return out;
+}
+
+/**
+ * Automatic ordinals: append a superscript variant (name `s.sups`, no code point) of each of s t n d r h that
+ * was drawn, and return the GSUB table that swaps them in after a digit (calt + ordn). Mutates `list`
+ * (only appends, so existing glyph ids do not change). Returns undefined when no rule can fire.
+ */
+export function addOrdinals(project: Project, list: ExportGlyph[]): Uint8Array | undefined {
+  const gidOf = new Map<string, number>();
+  list.forEach((g, i) => { if (g.code !== undefined) gidOf.set(String.fromCodePoint(g.code), i); });
+  const digits = [...'0123456789'].flatMap((d) => { const i = gidOf.get(d); return i !== undefined && (list[i]?.loops.length ?? 0) > 0 ? [i] : []; });
+  const lift = supLift(project.capHeight);
+  const letters = new Map<string, readonly [number, number]>();
+  for (const ch of SUP_LETTERS) {
+    const i = gidOf.get(ch);
+    const g = i === undefined ? undefined : list[i];
+    if (i === undefined || !g || g.loops.length === 0) continue;
+    list.push({ name: `${g.name}.sups`, code: undefined, advance: Math.round(g.advance * 0.6), loops: supLoops(g.loops, lift) });
+    letters.set(ch, [i, list.length - 1]);
+  }
+  const gsub = makeGsub(digits, letters, ORDINAL_PAIRS);
+  if (!gsub) {
+    // Nothing can fire: do not leave unused glyphs behind.
+    list.length = list.length - letters.size;
+  }
+  return gsub ?? undefined;
 }
 
 function gidPairs(list: readonly ExportGlyph[], kerning: readonly KernPair[] | undefined): GidPair[] {
@@ -194,7 +222,7 @@ function cmap4(list: readonly ExportGlyph[]): Uint8Array {
   return new Writer().u16(0).u16(1).u16(3).u16(1).u32(12).raw(sub).done();
 }
 
-function ttfTables(p: Project, list: readonly ExportGlyph[], kerning: readonly GidPair[], meta: FontMeta): Tables {
+function ttfTables(p: Project, list: readonly ExportGlyph[], kerning: readonly GidPair[], meta: FontMeta, gsub?: Uint8Array): Tables {
   const upm = p.unitsPerEm;
   const shaped = list.map((g) => {
     const contours = trueTypeContours(g.loops);
@@ -257,11 +285,12 @@ function ttfTables(p: Project, list: readonly ExportGlyph[], kerning: readonly G
     ['glyf', glyf.done()], ['loca', loca.done()], ['OS/2', os2], ['post', makePost(-Math.round(upm * 0.1), Math.round(upm * 0.05))],
     ['name', makeName(nameRecords(p, meta))],
   ]);
-  addKerning(t, kerning);
+  addKerning(t, kerning, gsub);
   return t;
 }
 
-function addKerning(t: Tables, kerning: readonly GidPair[]): void {
+function addKerning(t: Tables, kerning: readonly GidPair[], gsub?: Uint8Array): void {
+  if (gsub) t.set('GSUB', gsub);
   if (kerning.length === 0) return;
   t.set('kern', makeKern(kerning));
   t.set('GPOS', makeGpos(kerning));
@@ -269,7 +298,7 @@ function addKerning(t: Tables, kerning: readonly GidPair[]): void {
 
 // ------------------------------------------------------------------- CFF build
 
-function otfTables(p: Project, list: readonly ExportGlyph[], kerning: readonly GidPair[], meta: FontMeta): Tables {
+function otfTables(p: Project, list: readonly ExportGlyph[], kerning: readonly GidPair[], meta: FontMeta, gsub?: Uint8Array): Tables {
   const style = p.style.trim() || 'Regular';
   const glyphs = list.map((g) => {
     const path = new opentype.Path();
@@ -305,7 +334,7 @@ function otfTables(p: Project, list: readonly ExportGlyph[], kerning: readonly G
   }));
   t.set('name', makeName(nameRecords(p, meta)));
   t.delete('ltag'); // only referenced by opentype.js's own name table
-  addKerning(t, kerning);
+  addKerning(t, kerning, gsub);
   return t;
 }
 
@@ -314,6 +343,7 @@ export function buildFont(project: Project, glyphs: readonly Glyph[], format: Fo
   const list = collectGlyphs(project, glyphs);
   if (!list.some((g) => g.loops.length > 0 && g.code !== undefined)) throw new Error('Draw at least one glyph before exporting.');
   const meta = project.meta ?? {};
-  const pairs = gidPairs(list, project.kerning);
-  return assemble(format === 'ttf' ? ttfTables(project, list, pairs, meta) : otfTables(project, list, pairs, meta), format);
+  const pairs = gidPairs(list, project.kerning); // before addOrdinals: kerning only uses coded glyphs
+  const gsub = addOrdinals(project, list);
+  return assemble(format === 'ttf' ? ttfTables(project, list, pairs, meta, gsub) : otfTables(project, list, pairs, meta, gsub), format);
 }
