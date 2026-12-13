@@ -109,6 +109,8 @@ Read this file instead of the original spec. Keep it up to date after every deli
   (semver) and `app/package.json` version, commit, push.
 
 ## Changelog
+- v1.8.0: Procreate on the main screen: Fonts toolbar button (Export to Procreate / Import Procreate Sheet, then font picker unless only one font) + the same items in each card’s … menu (`library/view.ts`).
+
 - v1.8.1: Procreate template: ghost letters removed (corner letter only); everything else from v1.7.0 stays.
 - v1.8.0: Background update check + resume. `ui/update-banner.ts` (started in main.ts) checks `/api/version` on launch, on return to foreground, on reconnect and every 5 min; shows an iOS-style "Update Available" banner (Update button, X snoozes 30 min) on any screen. `ui/update-flow.ts` `performUpdate` (also used by Settings > Check for Updates): flushes unsaved work (`registerFlush`/`flushAll` in `ui/resume.ts`; the glyph editor registers its save), stores the open screens (`PageSpec.route`, `NavStack.routes()`) in localStorage `myfonts.resume`, then applyUpdate. On next start `libraryPage(nav, consumeResume())` re-opens grid/editor/preview/export/kerning with scroll (note expires after 10 min; preview text was already persisted; Pencil annotations and undo history are not).
 - v1.7.0: Procreate template made self-explanatory (`procreate/template.ts`): line names on the first box of each row, shaded x-height band + pale cap band, ghost letter per box (lowercase sized by x-height), instructions in spare cells 62-64, legend in spare cell 90; all colours brightness >165 (import threshold max 160). Export alert explains the boxes. Sheet geometry unchanged.
