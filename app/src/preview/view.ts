@@ -12,6 +12,9 @@ import { icon } from '../ui/icons.ts';
 import { section } from '../ui/list.ts';
 import { barButton, type PageSpec } from '../ui/nav.ts';
 import { showAlert } from '../ui/overlay.ts';
+import { openColorPicker } from './color-picker.ts';
+import { PRESET_COLORS, isHex, pushRecent } from './color.ts';
+import { buildPdf, buildSvg, type VectorPage } from './vector.ts';
 import { drawInkStrokes, strokeHit, type InkStroke } from './ink.ts';
 import { inkFor, layoutText, previewFileName, type TextLayout } from './layout.ts';
 
@@ -24,11 +27,14 @@ interface PreviewState {
   /** Extra space after each character, fraction of the em. */
   tracking: number;
   bg: string;
+  /** Letter colour `#rrggbb`; '' = automatic (black or white for contrast with the background). */
+  ink: string;
 }
 
-const DEFAULTS: PreviewState = { text: 'The quick brown fox jumps over the lazy dog.\n0123456789  Hamburgefonstiv', size: 64, spacing: 1.3, tracking: 0, bg: '#ffffff' };
+const DEFAULTS: PreviewState = { text: 'The quick brown fox jumps over the lazy dog.\n0123456789  Hamburgefonstiv', size: 64, spacing: 1.3, tracking: 0, bg: '#ffffff', ink: '' };
 const BACKGROUNDS = ['#ffffff', '#f5ecd7', '#d8d8dc', '#1c1c1e', '#000000'];
 const PEN_COLORS = ['#ff3b30', '#0a84ff', '#34c759'];
+const RECENTS_KEY = 'myfonts.colors';
 const EXPORT_SCALE = 2;
 const PENCIL_WIDTH = 0.004; // fraction of stage width
 const ERASER_RADIUS = 0.018;
@@ -43,6 +49,7 @@ function loadState(p: Project): PreviewState {
       size: clamp(raw.size, 16, 220, DEFAULTS.size),
       spacing: clamp(raw.spacing, 0.8, 2.5, DEFAULTS.spacing),
       tracking: clamp(raw.tracking, -0.15, 0.6, DEFAULTS.tracking),
+      ink: isHex(raw.ink) ? raw.ink.toLowerCase() : '',
       bg: typeof raw.bg === 'string' && /^#[0-9a-f]{6}$/i.test(raw.bg) ? raw.bg : DEFAULTS.bg,
     };
   } catch {
@@ -91,12 +98,14 @@ export function previewPage(project: Project): PageSpec {
     paintInk();
   }
 
+  const letterInk = (): string => state.ink || inkFor(state.bg);
+
   /** Background + text at `scale` device pixels per CSS pixel. */
   function drawText(ctx: CanvasRenderingContext2D, scale: number): void {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.fillStyle = state.bg;
     ctx.fillRect(0, 0, stageW * scale, stageH * scale);
-    const ink = inkFor(state.bg);
+    const ink = letterInk();
     const em = project.ascender - project.descender;
     const lineH = state.size * state.spacing;
     const k = state.size / project.unitsPerEm; // font units → px
@@ -299,6 +308,41 @@ export function previewPage(project: Project): PageSpec {
     changed();
   }
 
+  // Letter colour: Auto (contrast), the four presets, and a disc picker with recent colours.
+  const loadRecents = (): string[] => {
+    try {
+      const r = JSON.parse(localStorage.getItem(RECENTS_KEY) ?? '[]') as unknown;
+      return Array.isArray(r) ? r.filter(isHex).slice(0, 8) : [];
+    } catch {
+      return [];
+    }
+  };
+  const autoBtn = h('button', { class: 'pv-btn', text: 'Auto', attrs: { 'aria-label': 'Automatic letter color' }, on: { click: () => setInk('') } });
+  const inkBtns = PRESET_COLORS.map((c) =>
+    h('button', { class: 'pv-bg', attrs: { 'aria-label': `Letter color ${c}`, style: `background:${c}` }, on: { click: () => setInk(c) } }),
+  );
+  const discBtn = h('button', { class: 'pv-bg pv-disc', attrs: { 'aria-label': 'Custom letter color' }, on: { click: () => openPicker() } });
+  function setInk(c: string, remember = false): void {
+    state.ink = c.toLowerCase();
+    if (remember && c) localStorage.setItem(RECENTS_KEY, JSON.stringify(pushRecent(loadRecents(), c)));
+    autoBtn.classList.toggle('on', !state.ink);
+    inkBtns.forEach((b, i) => b.classList.toggle('on', PRESET_COLORS[i] === state.ink));
+    discBtn.classList.toggle('on', !!state.ink && !(PRESET_COLORS as readonly string[]).includes(state.ink));
+    discBtn.style.setProperty('--dot', state.ink || 'transparent');
+    changed();
+  }
+  function openPicker(): void {
+    openColorPicker({
+      value: state.ink || letterInk(),
+      recents: loadRecents(),
+      onChange: (c) => {
+        state.ink = c;
+        changed();
+      },
+      onDone: (c) => setInk(c, true),
+    });
+  }
+
   const content = h(
     'div',
     { class: 'pv' },
@@ -313,6 +357,7 @@ export function previewPage(project: Project): PageSpec {
         slider('Size', 'size', 16, 220, 1, (v) => `${Math.round(v)} px`),
         slider('Line Spacing', 'spacing', 0.8, 2.5, 0.05, (v) => `${v.toFixed(2)}×`),
         slider('Tracking', 'tracking', -0.15, 0.6, 0.01, (v) => `${Math.round(v * 100)}%`),
+        h('div', { class: 'row' }, h('span', { class: 'row-label fixed', text: 'Letters' }), h('span', { class: 'pv-bgs' }, autoBtn, ...inkBtns, discBtn)),
         h('div', { class: 'row' }, h('span', { class: 'row-label fixed', text: 'Background' }), h('span', { class: 'pv-bgs' }, ...bgButtons, bgPicker)),
       ],
       ),
@@ -321,23 +366,24 @@ export function previewPage(project: Project): PageSpec {
 
   // ------------------------------------------------------------ screenshot
 
-  async function screenshot(): Promise<void> {
-    const out = document.createElement('canvas');
-    out.width = Math.round(stageW * EXPORT_SCALE);
-    out.height = Math.round(stageH * EXPORT_SCALE);
-    const ctx = out.getContext('2d');
-    if (!ctx) return;
-    drawText(ctx, EXPORT_SCALE);
-    ctx.setTransform(EXPORT_SCALE, 0, 0, EXPORT_SCALE, 0, 0);
-    drawInkStrokes(ctx, strokes, stageW);
-    const blob = await new Promise<Blob | null>((resolve) => out.toBlob(resolve, 'image/png'));
-    if (!blob) {
-      await showAlert({ title: 'Couldn’t Save Screenshot', message: 'The image could not be created.', buttons: [{ label: 'OK', value: 'ok', style: 'cancel' }] });
-      return;
+  /** Everything positioned in page px, for the SVG/PDF writers. */
+  function vectorPage(): VectorPage {
+    const em = project.ascender - project.descender;
+    const lineH = state.size * state.spacing;
+    const k = state.size / project.unitsPerEm;
+    const firstBaseline = pad() + (lineH - em * k) / 2 + project.ascender * k;
+    const placed: VectorPage['placed'] = [];
+    for (const g of layout.glyphs) {
+      const shapes = glyphs.get(g.char);
+      if (!shapes || (shapes.contours.length === 0 && shapes.strokes.length === 0)) continue;
+      placed.push({ shapes, ox: pad() + g.x, oy: firstBaseline + g.line * lineH });
     }
-    const name = previewFileName(project.name);
-    const file = new File([blob], name, { type: 'image/png' });
-    // Share sheet where available (Save Image, AirDrop, Messages…); otherwise a plain download.
+    return { width: stageW, height: stageH, bg: state.bg, ink: letterInk(), k, placed, annotations: strokes };
+  }
+
+  /** Hand a file to the share sheet where available, else download it. */
+  async function deliverFile(blob: Blob, name: string, type: string): Promise<void> {
+    const file = new File([blob], name, { type });
     if (typeof navigator.canShare === 'function' && navigator.canShare({ files: [file] })) {
       try {
         await navigator.share({ files: [file] });
@@ -355,7 +401,44 @@ export function previewPage(project: Project): PageSpec {
     window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
   }
 
-  const shareBtn = barButton(icon('share', 24), 'Save Screenshot', () => void screenshot());
+  async function exportPreview(): Promise<void> {
+    const r = await showAlert({
+      title: 'Export Preview',
+      message: 'PNG is a picture. SVG and PDF are vectors made from the real letter outlines, so they stay sharp at any size.',
+      buttons: [
+        { label: 'PNG Image', value: 'png' },
+        { label: 'SVG Vector', value: 'svg' },
+        { label: 'PDF Vector', value: 'pdf' },
+        { label: 'Cancel', value: 'cancel', style: 'cancel' },
+      ],
+    });
+    if (r.button === 'png') await screenshot();
+    else if (r.button === 'svg' || r.button === 'pdf') {
+      const pg = vectorPage();
+      const base = previewFileName(project.name).replace(/\.png$/, '');
+      if (r.button === 'svg') await deliverFile(new Blob([buildSvg(pg)], { type: 'image/svg+xml' }), base + '.svg', 'image/svg+xml');
+      else await deliverFile(new Blob([buildPdf(pg)], { type: 'application/pdf' }), base + '.pdf', 'application/pdf');
+    }
+  }
+
+  async function screenshot(): Promise<void> {
+    const out = document.createElement('canvas');
+    out.width = Math.round(stageW * EXPORT_SCALE);
+    out.height = Math.round(stageH * EXPORT_SCALE);
+    const ctx = out.getContext('2d');
+    if (!ctx) return;
+    drawText(ctx, EXPORT_SCALE);
+    ctx.setTransform(EXPORT_SCALE, 0, 0, EXPORT_SCALE, 0, 0);
+    drawInkStrokes(ctx, strokes, stageW);
+    const blob = await new Promise<Blob | null>((resolve) => out.toBlob(resolve, 'image/png'));
+    if (!blob) {
+      await showAlert({ title: 'Couldn’t Save Screenshot', message: 'The image could not be created.', buttons: [{ label: 'OK', value: 'ok', style: 'cancel' }] });
+      return;
+    }
+    await deliverFile(blob, previewFileName(project.name), 'image/png');
+  }
+
+  const shareBtn = barButton(icon('share', 24), 'Export Preview', () => void exportPreview());
 
   // ------------------------------------------------------------ data
 
@@ -378,6 +461,7 @@ export function previewPage(project: Project): PageSpec {
   resize.observe(pane);
 
   setBg(state.bg);
+  setInk(state.ink);
   syncButtons();
 
   return {

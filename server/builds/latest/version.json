@@ -1,4 +1,4 @@
 {
-  "version": "1.9.3",
-  "notes": "Export Template text button; Import Sheet sample includes numbers and punctuation and scrolls sideways"
+  "version": "1.9.4",
+  "notes": "Type Preview: export as PNG, SVG or PDF vector; letter color disc picker with presets and recent colors"
 }

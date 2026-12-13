@@ -115,7 +115,7 @@ export function buildSvg(pg: VectorPage): string {
 }
 
 /** Single-page PDF (1.4, uncompressed, no fonts: everything is path data). Returns the file bytes. */
-export function buildPdf(pg: VectorPage): Uint8Array {
+export function buildPdf(pg: VectorPage): Uint8Array<ArrayBuffer> {
   const H = pg.height;
   const rgb = (c: string): string => hexToRgb01(c).map((n) => f(n)).join(' ');
   const Y = (y: number): number => H - y; // PDF y is up
@@ -158,5 +158,5 @@ export function buildPdf(pg: VectorPage): Uint8Array {
   out += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n`;
   for (const o of offsets) out += `${String(o).padStart(10, '0')} 00000 n \n`;
   out += `trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
-  return new TextEncoder().encode(out);
+  return new TextEncoder().encode(out) as Uint8Array<ArrayBuffer>;
 }

@@ -1,0 +1,17 @@
+/* Letter colour disc (Procreate style): hue ring + saturation/brightness disc. */
+.cp { display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 8px 0 4px; }
+.cp-wheel { position: relative; width: min(300px, 78vw); aspect-ratio: 1; touch-action: none; -webkit-user-select: none; user-select: none; }
+.cp-wheel canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.cp-knob { position: absolute; width: 28px; height: 28px; margin: -14px 0 0 -14px; border-radius: 50%; border: 3px solid #fff; box-shadow: 0 0 0 1px rgba(0,0,0,.5), 0 1px 4px rgba(0,0,0,.4); pointer-events: none; }
+.cp-hue { width: 34px; height: 34px; margin: -17px 0 0 -17px; }
+.cp-now { display: flex; align-items: center; gap: 10px; }
+.cp-chip { width: 44px; height: 30px; border-radius: 8px; box-shadow: inset 0 0 0 1px var(--sep); }
+.cp-hex { font-variant-numeric: tabular-nums; text-transform: uppercase; color: var(--label2, inherit); }
+.cp-sw { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
+.cp-sw button { width: 34px; height: 34px; border-radius: 50%; box-shadow: inset 0 0 0 1px var(--sep); }
+.cp-sw button.on { box-shadow: inset 0 0 0 1px var(--sep), 0 0 0 2px var(--bg2), 0 0 0 4px var(--label); }
+.cp-cap { align-self: stretch; font-size: 13px; color: var(--label2, inherit); }
+/* Letters row in the Type Preview dock. */
+.pv-disc { background: conic-gradient(#f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00); position: relative; }
+.pv-disc::after { content: ''; position: absolute; inset: 9px; border-radius: 50%; background: var(--dot, transparent); box-shadow: 0 0 0 1px rgba(0,0,0,.25); }
+.pv-bgs .pv-btn { min-height: 30px; padding: 0 10px; font-size: 14px; }
