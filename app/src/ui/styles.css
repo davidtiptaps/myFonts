@@ -31,6 +31,9 @@ html, body {
   height: 100%;
   overflow: hidden;
   overscroll-behavior: none;
+  position: fixed; /* page can never scroll, so the visual viewport can't drift from the drawing */
+  inset: 0;
+  width: 100%;
   background: var(--bg);
   color: var(--label);
   font: 17px/1.29 var(--font);

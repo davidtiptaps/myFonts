@@ -2,8 +2,10 @@
 import './ui/styles.css';
 import { libraryPage } from './library/index.ts';
 import { requestPersistence } from './storage/index.ts';
+import { installViewportGuard } from './ui/viewport-guard.ts';
 import { applyAppearance, loadAppearance, NavStack, watchSystemAppearance } from './ui/index.ts';
 
+installViewportGuard();
 applyAppearance(loadAppearance());
 watchSystemAppearance();
 void requestPersistence();
