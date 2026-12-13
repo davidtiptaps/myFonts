@@ -5,6 +5,7 @@ import { requestPersistence } from './storage/index.ts';
 import { installViewportGuard } from './ui/viewport-guard.ts';
 import { consumeResume } from './ui/resume.ts';
 import { setRouteSource } from './ui/update-flow.ts';
+import { startAutoSync } from './sync/auto.ts';
 import { startUpdateWatcher } from './ui/update-banner.ts';
 import { applyAppearance, loadAppearance, NavStack, watchSystemAppearance } from './ui/index.ts';
 
@@ -19,6 +20,7 @@ if (root) {
   setRouteSource(() => nav.routes());
   void nav.push(libraryPage(nav, consumeResume()), false);
   startUpdateWatcher();
+  startAutoSync();
 }
 
 // iPad Safari ignores user-scalable=no, so also block its page-zoom gestures

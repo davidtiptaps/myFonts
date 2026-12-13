@@ -2,7 +2,7 @@
 
 import { exportLibraryBackup, getLastBackup, restoreFromText } from '../export/library.ts';
 import { pickFile } from '../layers/import.ts';
-import { fetchLatestVersion, isNewer, getLastSync, getPinRecord, getServerUrl, changePin, isValidPin, removePin, setPin, setServerUrl, syncNow, SyncAuthError, unlockWithPin, getSessionPin, getDeviceName, setDeviceName } from '../sync/index.ts';
+import { fetchLatestVersion, isNewer, getLastSync, getPinRecord, getServerUrl, changePin, isValidPin, removePin, setPin, setServerUrl, syncNow, SyncAuthError, unlockWithPin, restoreSavedPin, getSessionPin, getDeviceName, setDeviceName } from '../sync/index.ts';
 import { isPersisted, storageEstimate } from '../storage/index.ts';
 import { APPEARANCES, loadAppearance, saveAppearance, type Appearance } from './appearance.ts';
 import { h } from './dom.ts';
@@ -19,7 +19,7 @@ const errText = (e: unknown): string => (e instanceof Error ? e.message : 'Somet
 
 /** Ask for the 4-digit PIN once per session; true when the session is unlocked. */
 async function ensurePin(): Promise<boolean> {
-  if (getSessionPin()) return true;
+  if (getSessionPin() || (await restoreSavedPin())) return true;
   if (!(await getPinRecord())) {
     await note('Set a PIN First', 'Choose a 4-digit PIN under Sync before syncing.');
     return false;
@@ -157,7 +157,7 @@ export function openSettings(): void {
         detail: pin ? '••••' : 'Not set',
         accessory: 'chevron',
         onClick: guarded('PIN', async () => {
-          const v = await promptText(pin ? 'New PIN' : 'Set PIN', '', 'Save', 'Exactly 4 digits, just for this device. You’ll be asked for it once each time you open the app and sync.');
+          const v = await promptText(pin ? 'New PIN' : 'Set PIN', '', 'Save', 'Exactly 4 digits, just for this device. It is remembered on this iPad, so you won’t be asked for it again.');
           if (v === null) return;
           const next = v.trim();
           if (!isValidPin(next)) throw new Error('A PIN is exactly 4 digits.');

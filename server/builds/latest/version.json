@@ -1,4 +1,4 @@
 {
-  "version": "1.10.5",
-  "notes": "Server window shows each device's PIN"
+  "version": "1.11.0",
+  "notes": "Remembers your sync PIN and syncs automatically whenever the server is reachable."
 }

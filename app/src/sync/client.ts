@@ -17,6 +17,8 @@ import { planSync, type ProjectStamp } from './plan.ts';
 const K_URL = 'sync.server';
 const K_PIN = 'sync.pin';
 const K_LAST = 'sync.last';
+/** The PIN itself, remembered on this device so it is never asked for again (cleared with Remove PIN). */
+const K_PIN_PLAIN = 'sync.pinPlain';
 
 export const getServerUrl = (): Promise<string | undefined> => getSetting<string>(K_URL);
 export const getPinRecord = (): Promise<PinRecord | undefined> => getSetting<PinRecord>(K_PIN);
@@ -39,11 +41,13 @@ export async function setServerUrl(input: string): Promise<string> {
 
 export async function setPin(pin: string): Promise<void> {
   await setSetting(K_PIN, await makePinRecord(pin));
+  await setSetting(K_PIN_PLAIN, pin);
   setSessionPin(pin);
 }
 
 export async function removePin(): Promise<void> {
   await deleteSetting(K_PIN);
+  await deleteSetting(K_PIN_PLAIN);
   setSessionPin(null);
 }
 
@@ -52,6 +56,16 @@ export async function unlockWithPin(pin: string): Promise<boolean> {
   const rec = await getPinRecord();
   if (!rec || !isValidPin(pin) || !(await checkPin(rec, pin))) return false;
   setSessionPin(pin);
+  await setSetting(K_PIN_PLAIN, pin);
+  return true;
+}
+
+/** Load the remembered PIN into the session (called at launch). True when one was restored. */
+export async function restoreSavedPin(): Promise<boolean> {
+  if (getSessionPin()) return true;
+  const saved = await getSetting<string>(K_PIN_PLAIN);
+  if (!saved || !isValidPin(saved)) return false;
+  setSessionPin(saved);
   return true;
 }
 
