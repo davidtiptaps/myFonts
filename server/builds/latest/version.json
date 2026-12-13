@@ -1,4 +1,4 @@
 {
-  "version": "1.8.7",
-  "notes": "Procreate import: smooth sub-pixel tracing, no missing pixels"
+  "version": "1.8.8",
+  "notes": "Type Preview redesign: fixed-size preview pane that scrolls inside, controls pinned in a bottom dock (portrait) or right-hand inspector (landscape), so sliders never move while dragging."
 }

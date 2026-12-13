@@ -66,10 +66,14 @@ export function previewPage(project: Project): PageSpec {
   let layout: TextLayout = { glyphs: [], lineCount: 1 };
   let stageW = 0;
   let stageH = 0;
+  let paneH = 0;
 
   const textCanvas = h('canvas', { class: 'pv-canvas' });
   const inkCanvas = h('canvas', { class: 'pv-canvas pv-ink' });
   const stage = h('div', { class: 'pv-stage' }, textCanvas, inkCanvas);
+  // The pane has a FIXED size (set by CSS from the screen); the stage inside grows with the text and the pane
+  // scrolls. Slider drags therefore never move the controls.
+  const pane = h('div', { class: 'pv-pane' }, stage);
 
   // ------------------------------------------------------------ layout & drawing
 
@@ -81,7 +85,7 @@ export function previewPage(project: Project): PageSpec {
   function relayout(): void {
     if (stageW <= 0) return;
     layout = layoutText(state.text, { advance, unitsPerEm: project.unitsPerEm, size: state.size, tracking: state.tracking, maxWidth: stageW - pad() * 2, kern: (l, r) => kerns.get(l + r) ?? 0 });
-    stageH = Math.max(220, Math.ceil(pad() * 2 + layout.lineCount * state.size * state.spacing));
+    stageH = Math.max(220, paneH, Math.ceil(pad() * 2 + layout.lineCount * state.size * state.spacing));
     stage.style.height = `${stageH}px`;
     paintText();
     paintInk();
@@ -264,7 +268,7 @@ export function previewPage(project: Project): PageSpec {
     relayout();
   };
 
-  const textArea = h('textarea', { class: 'pv-text', attrs: { rows: '3', 'aria-label': 'Preview text', spellcheck: 'false', autocapitalize: 'off', autocorrect: 'off' } });
+  const textArea = h('textarea', { class: 'pv-text', attrs: { rows: '2', 'aria-label': 'Preview text', spellcheck: 'false', autocapitalize: 'off', autocorrect: 'off' } });
   textArea.value = state.text;
   textArea.addEventListener('input', () => {
     state.text = textArea.value;
@@ -298,18 +302,20 @@ export function previewPage(project: Project): PageSpec {
   const content = h(
     'div',
     { class: 'pv' },
-    stage,
-    h('div', { class: 'pv-bar' }, annotateBtn, inkTools),
-    section([h('div', { class: 'row pv-row' }, textArea)], 'Text'),
-    section(
+    pane,
+    h(
+      'div',
+      { class: 'pv-dock' },
+      h('div', { class: 'pv-bar' }, annotateBtn, inkTools),
+      section([h('div', { class: 'row pv-row' }, textArea)]),
+      section(
       [
         slider('Size', 'size', 16, 220, 1, (v) => `${Math.round(v)} px`),
         slider('Line Spacing', 'spacing', 0.8, 2.5, 0.05, (v) => `${v.toFixed(2)}×`),
         slider('Tracking', 'tracking', -0.15, 0.6, 0.01, (v) => `${Math.round(v * 100)}%`),
         h('div', { class: 'row' }, h('span', { class: 'row-label fixed', text: 'Background' }), h('span', { class: 'pv-bgs' }, ...bgButtons, bgPicker)),
       ],
-      'Type',
-      'Kerning pairs set on the Export page are applied here.',
+      ),
     ),
   );
 
@@ -361,12 +367,15 @@ export function previewPage(project: Project): PageSpec {
 
   const resize = new ResizeObserver(() => {
     const w = Math.floor(stage.clientWidth);
-    if (w > 0 && w !== stageW) {
+    const ph = Math.floor(pane.clientHeight);
+    if (w > 0 && (w !== stageW || ph !== paneH)) {
       stageW = w;
+      paneH = ph;
       relayout();
     }
   });
   resize.observe(stage);
+  resize.observe(pane);
 
   setBg(state.bg);
   syncButtons();
@@ -375,6 +384,7 @@ export function previewPage(project: Project): PageSpec {
     title: 'Type Preview',
     route: () => ({ kind: 'preview', projectId: project.id }),
     content,
+    fullBleed: true,
     trailing: [shareBtn],
     onMount: () => void loadGlyphs(),
     onAppear: () => void loadGlyphs(),
