@@ -1,4 +1,4 @@
 {
-  "version": "1.9.5",
-  "notes": "Fix: spaces in exported fonts no longer show as boxes"
+  "version": "1.9.6",
+  "notes": "Export OpenType is now marked Recommended."
 }
