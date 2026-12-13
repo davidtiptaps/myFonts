@@ -109,6 +109,7 @@ Read this file instead of the original spec. Keep it up to date after every deli
   (semver) and `app/package.json` version, commit, push.
 
 ## Changelog
+- v1.6.4: Update progress: `showProgress` (ui/overlay.ts) iOS 12-tick spinner modal used while Check for Updates contacts the server and during Update Now; `applyUpdate(onStep)` reports Downloading / Installing / Restarting and throws readable errors (shown as "Update Failed").
 - v1.6.3: Fix Type Preview sliders not dragging on iPad: ancestors set `touch-action: pan-y` (sheet/page scroll), so horizontal drags on `.pv-range` were taken as scroll; now `touch-action: none` on `.pv-range` (same as `.width-slider`).
 - v1.6.2: Fix touch offset (taps ~1 inch low) on iPad PWA. Cause: iOS scrolls the layout viewport when the keyboard opens/rotation/resume and may not scroll back, even with overflow hidden. html/body now `position: fixed`; `ui/viewport-guard.ts` (installed first in main.ts) resets scroll to 0,0 on scroll/visualViewport/focusout/orientation/resize/pageshow/touchend unless a text field is focused.
 - v1.6.1: Fix version string (v1.6.0 bundle was built with package.json 1.5.0, so Settings still showed 1.5.0 after updating). Always bump app/package.json BEFORE building.

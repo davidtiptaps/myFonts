@@ -1,1 +1,1 @@
-{ "version": "1.6.3", "notes": "Fix: Type Preview sliders (Size, Line Spacing, Tracking) did not drag on iPad." }
+{ "version": "1.6.4", "notes": "Update now shows a spinner with progress steps (downloading, installing, restarting) and a clear error if it fails. Check for Updates shows a spinner too." }

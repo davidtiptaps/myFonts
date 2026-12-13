@@ -39,23 +39,39 @@ export async function fetchLatestVersion(): Promise<VersionInfo> {
 export const isNewer = (latest: string, installed: string): boolean => compareVersions(latest, installed) > 0;
 
 /** Fetches the new build through the service worker, then reloads into it. */
-export async function applyUpdate(): Promise<void> {
+export async function applyUpdate(onStep: (label: string) => void = () => {}): Promise<void> {
   const reg = await navigator.serviceWorker?.getRegistration();
   if (reg) {
-    await reg.update();
+    onStep('Downloading the new version…');
+    try {
+      await reg.update();
+    } catch {
+      throw new Error('Couldn’t download the update. Check that Tailscale is on and the laptop server is running, then try again.');
+    }
     // The new worker waits (registerType: 'prompt'); tell it to take over, then reload when it does.
-    const waiting = reg.waiting ?? (await new Promise<ServiceWorker | null>((ok) => {
+    let waiting = reg.waiting;
+    if (!waiting && reg.installing) {
+      onStep('Installing…');
       const w = reg.installing;
-      if (!w) return ok(null);
-      w.addEventListener('statechange', () => w.state === 'installed' && ok(reg.waiting));
-      setTimeout(() => ok(reg.waiting), 20_000);
-    }));
+      waiting = await new Promise<ServiceWorker | null>((ok) => {
+        w.addEventListener('statechange', () => {
+          if (w.state === 'installed') ok(reg.waiting);
+          else if (w.state === 'redundant') ok(null);
+        });
+        setTimeout(() => ok(reg.waiting), 60_000);
+      });
+      if (!waiting) throw new Error('The update didn’t finish installing. Check your connection and try again.');
+    }
     if (waiting) {
+      onStep('Restarting…');
       navigator.serviceWorker.addEventListener('controllerchange', () => location.reload());
       waiting.postMessage({ type: 'SKIP_WAITING' });
       setTimeout(() => location.reload(), 4000);
-      return;
+      // Keep the progress visible until the page reloads.
+      await new Promise<void>(() => {});
     }
   }
+  onStep('Restarting…');
   location.reload();
+  await new Promise<void>(() => {});
 }

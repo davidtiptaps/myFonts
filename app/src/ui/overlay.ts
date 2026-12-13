@@ -172,6 +172,38 @@ export function showAlert(opts: AlertOptions): Promise<AlertResult> {
   });
 }
 
+export interface ProgressHandle {
+  setStep(label: string): void;
+  close(): Promise<void>;
+}
+
+/** Modal busy indicator: iOS-style spinner, title and a step label. No buttons; the caller closes it. */
+export function showProgress(title: string, step = ''): ProgressHandle {
+  const release = trapBackground();
+  const backdrop = h('div', { class: 'backdrop dim' });
+  const stepEl = h('div', { class: 'alert-message', text: step, attrs: { 'aria-live': 'polite' } });
+  const ticks = Array.from({ length: 12 }, (_, i) => h('i', { attrs: { style: `--i:${i}` } }));
+  const box = h(
+    'div',
+    { class: 'alert progress-alert', attrs: { role: 'alertdialog', 'aria-modal': 'true', 'aria-busy': 'true', 'aria-label': title } },
+    h('div', { class: 'alert-text' }, h('div', { class: 'spinner' }, ...ticks), h('div', { class: 'alert-title', text: title }), stepEl),
+  );
+  backdrop.append(box);
+  layer().append(backdrop);
+  void animate(box, [{ transform: 'scale(1.15)', opacity: 0 }, { transform: 'scale(1)', opacity: 1 }], 260, 'ease-out');
+  void animate(backdrop, [{ opacity: 0 }, { opacity: 1 }], 200, 'ease');
+  return {
+    setStep: (label) => {
+      stepEl.textContent = label;
+    },
+    close: async () => {
+      await animate(backdrop, [{ opacity: 1 }, { opacity: 0 }], 180, 'ease');
+      backdrop.remove();
+      release();
+    },
+  };
+}
+
 export async function confirmDestructive(title: string, message: string, actionLabel: string): Promise<boolean> {
   const r = await showAlert({
     title,

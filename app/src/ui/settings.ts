@@ -7,7 +7,7 @@ import { isPersisted, storageEstimate } from '../storage/index.ts';
 import { APPEARANCES, loadAppearance, saveAppearance, type Appearance } from './appearance.ts';
 import { h } from './dom.ts';
 import { row, section } from './list.ts';
-import { confirmDestructive, presentSheet, promptText, showAlert } from './overlay.ts';
+import { confirmDestructive, presentSheet, promptText, showAlert, showProgress } from './overlay.ts';
 
 const LABELS: Record<Appearance, string> = { system: 'System', light: 'Light', dark: 'Dark' };
 
@@ -33,8 +33,17 @@ async function ensurePin(): Promise<boolean> {
 
 /** Settings > About > Check for Updates. */
 async function checkForUpdates(): Promise<void> {
+  let latest;
+  const checking = showProgress('Checking for Updates', 'Contacting the server…');
   try {
-    const latest = await fetchLatestVersion();
+    latest = await fetchLatestVersion();
+  } catch (e) {
+    await checking.close();
+    await note('Couldn’t Check for Updates', errText(e));
+    return;
+  }
+  await checking.close();
+  try {
     if (!isNewer(latest.version, __APP_VERSION__)) {
       await note('You’re Up to Date', `myFonts ${__APP_VERSION__} is the latest version.`);
       return;
@@ -44,7 +53,14 @@ async function checkForUpdates(): Promise<void> {
       message: `${latest.notes ? latest.notes + '\n\n' : ''}You have ${__APP_VERSION__}. Your fonts are not affected.`,
       buttons: [{ label: 'Later', value: 'later', style: 'cancel' }, { label: 'Update Now', value: 'update' }],
     });
-    if (choice.button === 'update') await applyUpdate();
+    if (choice.button !== 'update') return;
+    const progress = showProgress('Updating to ' + latest.version, 'Starting…');
+    try {
+      await applyUpdate((label) => progress.setStep(label));
+    } catch (e) {
+      await progress.close();
+      await note('Update Failed', errText(e));
+    }
   } catch (e) {
     await note('Couldn’t Check for Updates', errText(e));
   }
