@@ -1,4 +1,4 @@
 {
-  "version": "1.8.10",
-  "notes": "Procreate import: low-resolution sheets are lightly de-noised before tracing, so outlines are smoother and keep the exact shape (checked against a real sheet: no ink more than 2 px from the source)."
+  "version": "1.9.1",
+  "notes": "Procreate import: low-res sheets are lightly de-noised before tracing for smoother outlines; fidelity test added."
 }
