@@ -392,7 +392,7 @@ select.row-input { -webkit-appearance: none; appearance: none; text-align: right
 .pv-swatch.on { box-shadow: inset 0 0 0 2px var(--label); }
 .pv-row { padding: 8px 16px; }
 .pv-text { width: 100%; min-height: 76px; resize: vertical; border: 0; outline: 0; background: none; font: inherit; color: inherit; letter-spacing: inherit; -webkit-user-select: text; user-select: text; }
-.pv-range { flex: 1; min-width: 0; accent-color: var(--label); }
+.pv-range { touch-action: none; flex: 1; min-width: 0; accent-color: var(--label); }
 .pv-value { min-width: 64px; text-align: right; font-variant-numeric: tabular-nums; }
 .pv-bgs { display: flex; flex: 1; align-items: center; justify-content: flex-end; gap: 10px; }
 .pv-bg { width: 30px; height: 30px; border-radius: 50%; box-shadow: inset 0 0 0 1px var(--sep); }

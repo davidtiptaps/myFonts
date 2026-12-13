@@ -1,1 +1,1 @@
-{ "version": "1.6.2", "notes": "Fix: touches landing about an inch lower than the finger (page drifted after the keyboard closed or rotating). The page is now locked and reset to the origin." }
+{ "version": "1.6.3", "notes": "Fix: Type Preview sliders (Size, Line Spacing, Tracking) did not drag on iPad." }
