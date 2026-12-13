@@ -1,6 +1,7 @@
 // Library: grid of font projects. Create (+), open (tap), and per-project
 // Rename / Duplicate / Delete via the "…" button or a long press.
 
+import { recordDeletion } from '../sync/index.ts';
 import { deleteProject, duplicateProject, listProjects, putProject } from '../storage/index.ts';
 import { h } from '../ui/dom.ts';
 import { icon } from '../ui/icons.ts';
@@ -74,8 +75,9 @@ export function libraryPage(nav: NavStack, resume: Route[] = []): PageSpec {
   };
 
   const remove = async (p: Project, fromProjectPage: boolean): Promise<void> => {
-    const ok = await confirmDestructive(`Delete “${p.name}”?`, 'This font and all of its glyphs will be deleted from this iPad. This can’t be undone.', 'Delete');
+    const ok = await confirmDestructive(`Delete “${p.name}”?`, 'This font and all of its glyphs will be deleted from this iPad and, when synced, from the laptop (which keeps its last 5 backups).', 'Delete');
     if (!ok) return;
+    await recordDeletion(p.id); // first, so a sync that is already running cannot bring it back
     await deleteProject(p.id);
     if (fromProjectPage) await nav.pop();
     await refresh();

@@ -12,6 +12,7 @@ import { base64ToBlob, blobToBase64, makeBackup, parseBackup, type ProjectBackup
 import { deleteSetting, getSetting, listGlyphs, listImages, listProjects, replaceProject, setSetting } from '../storage/index.ts';
 import { getDeviceId, getDeviceName } from './device.ts';
 import { checkPin, getSessionPin, isValidPin, makePinRecord, setSessionPin, type PinRecord } from './pin.ts';
+import { clearDeletions, getDeleted } from './deleted.ts';
 import { planSync, type ProjectStamp } from './plan.ts';
 
 const K_URL = 'sync.server';
@@ -75,6 +76,7 @@ export interface SyncResult {
   pushed: number;
   pulled: number;
   unchanged: number;
+  removed: number;
 }
 
 async function api(base: string, path: string, init: RequestInit = {}): Promise<Response> {
@@ -113,17 +115,49 @@ export async function syncNow(): Promise<SyncResult> {
   if (!base) throw new Error('Set the server address first.');
   const local: ProjectStamp[] = (await listProjects()).map((p) => ({ id: p.id, updatedAt: p.updatedAt }));
   const remote = (await (await api(base, '/api/projects')).json()) as ProjectStamp[];
-  const plan = planSync(local, remote);
+  const deleted = await getDeleted();
+  const plan = planSync(local, remote, new Set(Object.keys(deleted)));
+  // Deletes first: tell the server what was deleted here, so it is not pulled back below or on a later sync.
+  for (const id of plan.remove) {
+    await api(base, `/api/projects/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  }
+  // Fonts the server no longer has need no more tombstone.
+  await clearDeletions([...Object.keys(deleted).filter((id) => !remote.some((r) => r.id === id) || plan.remove.includes(id))]);
   for (const id of plan.push) {
     const b = await exportProject(id);
     if (b) await api(base, `/api/projects/${encodeURIComponent(id)}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) });
   }
   for (const id of plan.pull) {
     const b = parseBackup(await (await api(base, `/api/projects/${encodeURIComponent(id)}`)).text());
+    // Deleted on this device while the download was running: leave it deleted.
+    if (id in (await getDeleted())) continue;
     await replaceProject({ project: b.project, glyphs: b.glyphs, images: b.images.map((i) => ({ id: i.id, blob: base64ToBlob(i.data, i.type) })) });
   }
   await setSetting(K_LAST, Date.now());
-  return { pushed: plan.push.length, pulled: plan.pull.length, unchanged: plan.same.length };
+  return { pushed: plan.push.length, pulled: plan.pull.length, unchanged: plan.same.length, removed: plan.remove.length };
+}
+
+export interface ServerBackup {
+  id: string;
+  createdAt: number;
+  fonts: { id: string; name: string }[];
+}
+
+/** The laptop's last backup snapshots, newest first. */
+export async function listServerBackups(): Promise<ServerBackup[]> {
+  const base = await getServerUrl();
+  if (!base) throw new Error('Set the server address first.');
+  return (await (await api(base, '/api/snapshots')).json()) as ServerBackup[];
+}
+
+/** Bring back the fonts of a server backup that were deleted, then sync so they arrive here. Returns their count. */
+export async function restoreServerBackup(snapshotId: string): Promise<number> {
+  const base = await getServerUrl();
+  if (!base) throw new Error('Set the server address first.');
+  const r = (await (await api(base, `/api/snapshots/${encodeURIComponent(snapshotId)}/restore`, { method: 'POST' })).json()) as { restored: string[] };
+  await clearDeletions(r.restored);
+  await syncNow();
+  return r.restored.length;
 }
 
 /** Change the PIN on the server (using the current session PIN) and then locally. */

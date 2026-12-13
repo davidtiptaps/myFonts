@@ -1,4 +1,4 @@
 {
-  "version": "1.11.0",
-  "notes": "Remembers your sync PIN and syncs automatically whenever the server is reachable."
+  "version": "1.12.0",
+  "notes": "Deleted fonts stay deleted when syncing; the laptop keeps the last 5 backups and Settings > Sync > Restore from Server Backup brings fonts back."
 }

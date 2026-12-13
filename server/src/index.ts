@@ -58,6 +58,9 @@ function readBody(req: IncomingMessage): Promise<string> {
   });
 }
 
+/** Ordinary uploads take a backup snapshot at most this often (twice a day). */
+const SNAPSHOT_GAP_MS = 12 * 3600_000;
+
 const clientKey = (req: IncomingMessage): string => req.socket.remoteAddress ?? 'unknown';
 
 /**
@@ -128,6 +131,19 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, path: string
     log(`PIN changed for "${device.meta.name}": now ${newPin}.`);
     return send(res, 200, { ok: true });
   }
+  if (path === '/api/snapshots' && method === 'GET') {
+    device.touch(name, false);
+    return send(res, 200, store.listSnapshots());
+  }
+  const sm = /^\/api\/snapshots\/(\d+)\/restore$/.exec(path);
+  if (sm && method === 'POST') {
+    store.snapshotIfDue(0); // keep what is there now too, in case the restore is a mistake
+    const ids = store.restoreSnapshot(sm[1] ?? '');
+    device.touch(name, false);
+    if (!ids) return send(res, 404, { error: 'No such backup.' });
+    log(`"${device.meta.name}" restored backup ${sm[1]}: ${ids.length} font(s) brought back.`);
+    return send(res, 200, { restored: ids });
+  }
   const m = /^\/api\/projects\/([^/]+)$/.exec(path);
   if (m) {
     const id = decodeURIComponent(m[1] ?? '');
@@ -136,6 +152,14 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, path: string
       const text = store.get(id);
       device.touch(name, false);
       return text === undefined ? send(res, 404, { error: 'Not found.' }) : send(res, 200, text);
+    }
+    if (method === 'DELETE') {
+      // The device deleted this font: take a snapshot first (so it can be restored), then drop it.
+      store.snapshotIfDue(10 * 60_000, Date.now(), id);
+      const gone = store.remove(id);
+      device.touch(name, true);
+      log(`"${device.meta.name}" deleted font ${id}${gone ? ' (still in the latest backup snapshot)' : ' (was not on the server)'}.`);
+      return send(res, 200, { ok: true });
     }
     if (method === 'PUT') {
       let text: string;
@@ -146,6 +170,7 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, path: string
       }
       const s = stampOf(text);
       if (!s || s.id !== id) return send(res, 400, { error: 'This is not a backup of that font.' });
+      store.snapshotIfDue(SNAPSHOT_GAP_MS);
       const r = store.put(id, text, s.updatedAt);
       device.touch(name, true);
       log(`"${device.meta.name}" synced font ${id} (${r.current === 'incoming' ? 'stored' : 'server copy was newer'}${r.archived ? ', older copy kept' : ''}).`);
@@ -159,7 +184,7 @@ function handle(req: IncomingMessage, res: ServerResponse): void {
   const url = req.url ?? '/';
   const path = url.split('?')[0] ?? '/';
   if (req.method === 'OPTIONS') {
-    res.writeHead(204, { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'X-MyFonts-Pin, Content-Type', 'Access-Control-Allow-Methods': 'GET, PUT, POST, OPTIONS' });
+    res.writeHead(204, { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'X-MyFonts-Pin, Content-Type', 'Access-Control-Allow-Methods': 'GET, PUT, POST, DELETE, OPTIONS' });
     return void res.end();
   }
   res.setHeader('Access-Control-Allow-Origin', '*');

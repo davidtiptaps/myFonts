@@ -1,7 +1,7 @@
 // Project backups on disk: data/projects/<id>.json holds the newest copy; whenever a copy is
 // replaced (or an incoming one is older) the older one is kept in data/older/<id>-<updatedAt>.json.
 
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 export interface Stamp {
@@ -27,10 +27,12 @@ export function stampOf(text: string): { id: string; updatedAt: number } | undef
 export class ProjectStore {
   private readonly dir: string;
   private readonly older: string;
+  private readonly snaps: string;
 
   constructor(dataDir: string) {
     this.dir = join(dataDir, 'projects');
     this.older = join(dataDir, 'older');
+    this.snaps = join(dataDir, 'snapshots');
     mkdirSync(this.dir, { recursive: true });
     mkdirSync(this.older, { recursive: true });
   }
@@ -69,4 +71,77 @@ export class ProjectStore {
     write(file, text);
     return { current: 'incoming', archived: Boolean(existing && exStamp && exStamp.updatedAt < updatedAt) };
   }
+
+  // ---- Backup snapshots: whole copies of projects/ so a deleted or damaged font can be brought back ----
+
+  /** Snapshot folders, newest first. Names are the creation time in ms. */
+  private snapNames(): string[] {
+    if (!existsSync(this.snaps)) return [];
+    return readdirSync(this.snaps).filter((n) => /^\d+$/.test(n)).sort((a, b) => Number(b) - Number(a));
+  }
+
+  /**
+   * Copies projects/ into snapshots/<now> unless the newest snapshot is younger than minGapMs (or there is
+   * nothing to copy), then keeps only the newest MAX_SNAPSHOTS. Called before every delete (short gap, so a
+   * run of deletes shares one snapshot) and before ordinary uploads (long gap).
+   */
+  snapshotIfDue(minGapMs: number, now = Date.now(), mustContain?: string): boolean {
+    const files = readdirSync(this.dir).filter((f) => f.endsWith('.json'));
+    if (files.length === 0) return false;
+    const newest = this.snapNames()[0];
+    const covered = mustContain === undefined || (newest !== undefined && existsSync(join(this.snaps, newest, `${mustContain}.json`)));
+    if (newest !== undefined && now - Number(newest) < minGapMs && covered) return false;
+    const dest = join(this.snaps, String(now));
+    mkdirSync(dest, { recursive: true });
+    for (const f of files) copyFileSync(join(this.dir, f), join(dest, f));
+    for (const old of this.snapNames().slice(MAX_SNAPSHOTS)) rmSync(join(this.snaps, old), { recursive: true, force: true });
+    return true;
+  }
+
+  listSnapshots(): SnapshotInfo[] {
+    return this.snapNames().map((name) => {
+      const dir = join(this.snaps, name);
+      const fonts: { id: string; name: string }[] = [];
+      for (const f of readdirSync(dir)) {
+        if (!f.endsWith('.json')) continue;
+        try {
+          const b = JSON.parse(readFileSync(join(dir, f), 'utf8')) as { project?: { id?: string; name?: string } };
+          fonts.push({ id: f.slice(0, -5), name: String(b.project?.name ?? f.slice(0, -5)) });
+        } catch {
+          /* unreadable file: skip */
+        }
+      }
+      return { id: name, createdAt: Number(name), fonts };
+    });
+  }
+
+  /** Brings back the fonts of a snapshot that the server no longer has. Returns their ids (never overwrites current fonts). */
+  restoreSnapshot(snapId: string): string[] | undefined {
+    if (!/^\d+$/.test(snapId)) return undefined;
+    const dir = join(this.snaps, snapId);
+    if (!existsSync(dir)) return undefined;
+    const restored: string[] = [];
+    for (const f of readdirSync(dir)) {
+      if (!f.endsWith('.json') || existsSync(join(this.dir, f))) continue;
+      copyFileSync(join(dir, f), join(this.dir, f));
+      restored.push(f.slice(0, -5));
+    }
+    return restored;
+  }
+
+  /** Removes a font from the live set (snapshotIfDue should have run first). */
+  remove(id: string): boolean {
+    const f = join(this.dir, `${id}.json`);
+    if (!existsSync(f)) return false;
+    unlinkSync(f);
+    return true;
+  }
+}
+
+export const MAX_SNAPSHOTS = 5;
+
+export interface SnapshotInfo {
+  id: string;
+  createdAt: number;
+  fonts: { id: string; name: string }[];
 }

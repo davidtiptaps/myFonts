@@ -24,7 +24,11 @@ describe('planSync', () => {
       [{ id: 'a', updatedAt: 5 }, { id: 'b', updatedAt: 1 }, { id: 'c', updatedAt: 3 }, { id: 'd', updatedAt: 9 }],
       [{ id: 'a', updatedAt: 2 }, { id: 'b', updatedAt: 4 }, { id: 'c', updatedAt: 3 }, { id: 'e', updatedAt: 1 }],
     );
-    expect(plan).toEqual({ push: ['a', 'd'], pull: ['b', 'e'], same: ['c'] });
+    expect(plan).toEqual({ push: ['a', 'd'], pull: ['b', 'e'], same: ['c'], remove: [] });
+  });
+  it('a deleted font is removed from the server, never pulled back', () => {
+    const plan = planSync([{ id: 'a', updatedAt: 1 }], [{ id: 'a', updatedAt: 1 }, { id: 'x', updatedAt: 9 }, { id: 'y', updatedAt: 2 }], new Set(['x', 'gone']));
+    expect(plan).toEqual({ push: [], pull: ['y'], same: ['a'], remove: ['x'] });
   });
 });
 

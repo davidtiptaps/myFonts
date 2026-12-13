@@ -2,7 +2,7 @@
 
 import { exportLibraryBackup, getLastBackup, restoreFromText } from '../export/library.ts';
 import { pickFile } from '../layers/import.ts';
-import { fetchLatestVersion, isNewer, getLastSync, getPinRecord, getServerUrl, changePin, isValidPin, removePin, setPin, setServerUrl, syncNow, SyncAuthError, unlockWithPin, restoreSavedPin, getSessionPin, getDeviceName, setDeviceName } from '../sync/index.ts';
+import { fetchLatestVersion, isNewer, getLastSync, getPinRecord, getServerUrl, changePin, isValidPin, removePin, setPin, setServerUrl, syncNow, listServerBackups, restoreServerBackup, SyncAuthError, unlockWithPin, restoreSavedPin, getSessionPin, getDeviceName, setDeviceName } from '../sync/index.ts';
 import { isPersisted, storageEstimate } from '../storage/index.ts';
 import { APPEARANCES, loadAppearance, saveAppearance, type Appearance } from './appearance.ts';
 import { h } from './dom.ts';
@@ -178,7 +178,7 @@ export function openSettings(): void {
           if (!(await ensurePin())) return;
           try {
             const r = await syncNow();
-            await note('Sync Complete', `${r.pushed} sent, ${r.pulled} received, ${r.unchanged} already up to date. Reopen the library to see changes.`);
+            await note('Sync Complete', `${r.pushed} sent, ${r.pulled} received, ${r.unchanged} already up to date${r.removed ? `, ${r.removed} deleted on the server` : ''}. Reopen the library to see changes.`);
           } catch (e) {
             if (e instanceof SyncAuthError) throw new Error(`${e.message} Tap Sync Now to try again.`);
             throw e;
@@ -186,6 +186,35 @@ export function openSettings(): void {
         }),
       }),
     ];
+    rows.push(
+      row({
+        label: 'Restore from Server Backup',
+        detail: 'Last 5',
+        accessory: 'chevron',
+        onClick: guarded('Couldn’t Restore', async () => {
+          if (!server) throw new Error('Set the server address first.');
+          if (!(await ensurePin())) return;
+          const backups = await listServerBackups();
+          if (backups.length === 0) return void (await note('No Backups Yet', 'The laptop keeps a backup snapshot before fonts are deleted and about twice a day while you edit. None exist yet.'));
+          const pick = await showAlert({
+            title: 'Server Backups',
+            message: 'Pick a backup. Fonts you deleted since then come back; fonts you still have are not touched.',
+            buttons: [...backups.map((b) => ({ label: `${when(b.createdAt)} · ${b.fonts.length} font${b.fonts.length === 1 ? '' : 's'}`, value: b.id })), { label: 'Cancel', value: '', style: 'cancel' as const }],
+          });
+          const chosen = backups.find((b) => b.id === pick.button);
+          if (!chosen) return;
+          const names = chosen.fonts.map((f) => f.name).join(', ') || 'no fonts';
+          const go = await showAlert({
+            title: 'Restore This Backup?',
+            message: `Fonts in it: ${names}. Any that are missing now will be brought back to this iPad.`,
+            buttons: [{ label: 'Restore', value: 'go' }, { label: 'Cancel', value: '', style: 'cancel' }],
+          });
+          if (go.button !== 'go') return;
+          const n = await restoreServerBackup(chosen.id);
+          await note('Backup Restored', n === 0 ? 'Nothing was missing; all fonts in that backup are already here.' : `${n} font${n === 1 ? '' : 's'} brought back. Reopen the library to see them.`);
+        }),
+      }),
+    );
     if (pin) {
       rows.push(
         row({
@@ -197,7 +226,7 @@ export function openSettings(): void {
         }),
       );
     }
-    syncGroup.replaceChildren(section(rows, 'Sync', 'Syncs with the laptop server over Tailscale. Each device has its own PIN and its own separate set of fonts on the server; devices never see each other’s fonts. The newest edit of each font wins; the older copy is kept on the server.'));
+    syncGroup.replaceChildren(section(rows, 'Sync', 'Syncs with the laptop server over Tailscale. Each device has its own PIN and its own separate set of fonts on the server; devices never see each other’s fonts. The newest edit of each font wins. Deleting a font here deletes it on the server too, but the laptop keeps the last 5 backups, which you can restore below.'));
 
     storageGroup.replaceChildren(
       section(
