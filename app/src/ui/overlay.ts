@@ -237,6 +237,8 @@ export interface MenuItem {
   icon?: IconName;
   destructive?: boolean;
   action: () => void;
+  /** Run the action inside the tap itself (before the close animation). Needed for file pickers: iOS only opens them within the user gesture. */
+  immediate?: boolean;
 }
 
 /**
@@ -252,7 +254,7 @@ export function showMenu(anchor: HTMLElement | { x: number; y: number }, items: 
     ...items.map((it) =>
       h(
         'button',
-        { class: `menu-item${it.destructive ? ' destructive' : ''}`, attrs: { role: 'menuitem' }, on: { click: () => void close().then((wasOpen) => wasOpen && it.action()) } },
+        { class: `menu-item${it.destructive ? ' destructive' : ''}`, attrs: { role: 'menuitem' }, on: { click: () => { if (it.immediate && !closed) { void close(); it.action(); } else void close().then((wasOpen) => wasOpen && it.action()); } } },
         h('span', { text: it.label }),
         it.icon ? icon(it.icon, 20) : null,
       ),

@@ -1,4 +1,4 @@
 {
-  "version": "1.8.2",
-  "notes": "Fixes updates not being offered: clean rebuild including the update banner, resume after updating, Procreate on the Fonts screen and the simplified Procreate template."
+  "version": "1.8.3",
+  "notes": "Fixes Import Procreate Sheet doing nothing: the file picker now opens straight from your tap, then asks which font."
 }

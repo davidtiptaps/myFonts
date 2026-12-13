@@ -15,6 +15,7 @@ import { barButton, type NavStack, type PageHandle, type PageSpec } from '../ui/
 import { confirmDestructive, presentSheet, promptText, showMenu, type MenuItem } from '../ui/overlay.ts';
 import { openSettings } from '../ui/settings.ts';
 import { procreateMenuItems } from '../procreate/index.ts';
+import { startSheetImport } from '../procreate/import-sheet.ts';
 import { createProject, DEFAULT_UPM, duplicateName, formatUpdated, GLYPH_SET, makeId, normalizeName, parseUpm, sortProjects, type Project } from './model.ts';
 
 const LONG_PRESS_MS = 500;
@@ -88,7 +89,18 @@ export function libraryPage(nav: NavStack, resume: Route[] = []): PageSpec {
     };
     showMenu(anchor, [
       { label: 'Export to Procreate', icon: 'photo', action: withFont(0) },
-      { label: 'Import Procreate Sheet', icon: 'share', action: withFont(1) },
+      {
+        label: 'Import Procreate Sheet',
+        icon: 'share',
+        immediate: true,
+        action: () =>
+          startSheetImport(async () => {
+            if (projects.length === 1 && projects[0]) return projects[0];
+            return new Promise<Project | null>((resolve) =>
+              showMenu(anchor, projects.map((p) => ({ label: p.name, icon: 'photo', action: () => resolve(p) }))),
+            );
+          }),
+      },
     ]);
   };
 

@@ -22,8 +22,22 @@ export const smoothingToError = (s: number): number => 0.4 + s * 0.02;
 const alertOk = (title: string, message: string): Promise<unknown> => showAlert({ title, message, buttons: [{ label: 'OK', value: 'ok' }] });
 
 /** Entry point from the glyph grid menu. */
-export async function importProcreateSheet(project: Project): Promise<void> {
-  const file = await pickFile('image/png,image/jpeg,image/*');
+/**
+ * Open the file picker FIRST, straight from the tap (iOS refuses a picker opened after an
+ * async step), then ask which font via `chooseProject` and import.
+ */
+export function startSheetImport(chooseProject: () => Promise<Project | null>): void {
+  const picking = pickFile('image/png,image/jpeg,image/*');
+  void (async () => {
+    const file = await picking;
+    if (!file) return;
+    const project = await chooseProject();
+    if (project) await importProcreateSheet(project, file);
+  })();
+}
+
+export async function importProcreateSheet(project: Project, picked?: File): Promise<void> {
+  const file = picked ?? (await pickFile('image/png,image/jpeg,image/*'));
   if (!file) return;
   let img: HTMLImageElement;
   try {

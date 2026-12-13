@@ -111,6 +111,7 @@ Read this file instead of the original spec. Keep it up to date after every deli
   fails if package.json and version.json differ.
 
 ## Changelog
+- v1.8.3: Fix "Import Procreate Sheet" doing nothing on iPad: menu close animation (150 ms) and font-picker delay lost the tap gesture so iOS refused the file picker. `MenuItem.immediate` runs the action inside the tap; `startSheetImport` (procreate/import-sheet.ts) opens the picker first, then asks which font. Used by the Fonts toolbar menu and the in-font menu.
 - v1.8.2: Clean rebuild from main. v1.8.0 (Procreate on library screen) had been built from a tree without the update banner and overwrote the deploy, so iPads on 1.8.0 never saw an update. Added `scripts/release.mjs` and `version-sync.test.ts`.
 - v1.8.0: Procreate on the main screen: Fonts toolbar button (Export to Procreate / Import Procreate Sheet, then font picker unless only one font) + the same items in each card’s … menu (`library/view.ts`).
 

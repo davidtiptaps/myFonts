@@ -3,7 +3,7 @@
 import { deliverFile } from '../export/deliver.ts';
 import type { Project } from '../library/model.ts';
 import { showAlert, type MenuItem } from '../ui/overlay.ts';
-import { importProcreateSheet } from './import-sheet.ts';
+import { startSheetImport } from './import-sheet.ts';
 import { templateBlob, templateFileName } from './template.ts';
 
 async function shareTemplate(project: Project): Promise<void> {
@@ -23,6 +23,6 @@ async function shareTemplate(project: Project): Promise<void> {
 export function procreateMenuItems(project: Project): MenuItem[] {
   return [
     { label: 'Procreate Template', icon: 'photo', action: () => void shareTemplate(project) },
-    { label: 'Import Procreate Sheet', icon: 'share', action: () => void importProcreateSheet(project) },
+    { label: 'Import Procreate Sheet', icon: 'share', immediate: true, action: () => startSheetImport(async () => project) },
   ];
 }
