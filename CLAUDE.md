@@ -105,10 +105,13 @@ Read this file instead of the original spec. Keep it up to date after every deli
 - App version shows in Settings via `__APP_VERSION__` (vite `define` from package.json).
 - App dev: `cd app; npm run dev` · build: `npm run build` (typecheck + vite → `app/dist`) · tests: `npm test` (vitest)
 - Server: `cd server; npm run build` then `npm start`, or double-click `start-server.bat`
-- Release (each change): build app, copy `app/dist/*` to `server/builds/latest/`, bump `version.json`
-  (semver) and `app/package.json` version, commit, push.
+- Release (each change): `node scripts/release.mjs <x.y.z> "<notes>"` from the repo root (bumps app/package.json, builds, replaces
+  `server/builds/latest/` wholesale, writes version.json, checks the bundle holds the version + update banner), then commit, push.
+  Always release from main with all merged work in the tree; parallel threads once deployed stale builds. Test `version-sync.test.ts`
+  fails if package.json and version.json differ.
 
 ## Changelog
+- v1.8.2: Clean rebuild from main. v1.8.0 (Procreate on library screen) had been built from a tree without the update banner and overwrote the deploy, so iPads on 1.8.0 never saw an update. Added `scripts/release.mjs` and `version-sync.test.ts`.
 - v1.8.0: Procreate on the main screen: Fonts toolbar button (Export to Procreate / Import Procreate Sheet, then font picker unless only one font) + the same items in each card’s … menu (`library/view.ts`).
 
 - v1.8.1: Procreate template: ghost letters removed (corner letter only); everything else from v1.7.0 stays.

@@ -1,1 +1,4 @@
-{ "version": "1.8.0", "notes": "Procreate on the main screen: new Procreate button in the Fonts toolbar (Export to Procreate / Import Procreate Sheet, then pick the font), and the same two actions in each font card's … menu." }
+{
+  "version": "1.8.2",
+  "notes": "Fixes updates not being offered: clean rebuild including the update banner, resume after updating, Procreate on the Fonts screen and the simplified Procreate template."
+}
