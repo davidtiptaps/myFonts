@@ -1,4 +1,4 @@
 {
-  "version": "1.8.4",
-  "notes": "Import Sheet: smoother sliders, tap a letter to see smoothing, automatic threshold, visible spacing"
+  "version": "1.8.5",
+  "notes": "Import Procreate Sheet: when every letter on the sheet is already drawn, Replace Drawn Glyphs is switched on automatically and the dialog explains why."
 }

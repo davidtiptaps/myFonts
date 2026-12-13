@@ -111,6 +111,7 @@ Read this file instead of the original spec. Keep it up to date after every deli
   fails if package.json and version.json differ.
 
 ## Changelog
+- v1.8.5: Import Sheet: if every letter found is already drawn in the font, "Replace Drawn Glyphs" turns on automatically with an explanation (was a confusing "Nothing to Import"). Detection was fine.
 - v1.8.4: Import Sheet preview reworked. Sliders: `.pc-range` (touch-action none, 44 px tall), tracing time-sliced (10 ms budget), 60 ms debounce. Threshold auto-picked by `otsuThreshold` (sheet.ts) and hidden under Advanced (+ Reset to Auto). Tap a letter -> `openDetail` sheet: unsmoothed vs current smoothing, outline points/handles/bearings. Spacing now visible: dotted bearing lines in each cell + editable sample word rendered with the traced glyphs.
 - v1.8.3: Fix "Import Procreate Sheet" doing nothing on iPad: menu close animation (150 ms) and font-picker delay lost the tap gesture so iOS refused the file picker. `MenuItem.immediate` runs the action inside the tap; `startSheetImport` (procreate/import-sheet.ts) opens the picker first, then asks which font. Used by the Fonts toolbar menu and the in-font menu.
 - v1.8.2: Clean rebuild from main. v1.8.0 (Procreate on library screen) had been built from a tree without the update banner and overwrote the deploy, so iPads on 1.8.0 never saw an update. Added `scripts/release.mjs` and `version-sync.test.ts`.
