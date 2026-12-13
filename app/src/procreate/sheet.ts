@@ -76,6 +76,41 @@ export function lumaOf(data: Uint8ClampedArray, pixels: number): Uint8Array {
   return out;
 }
 
+/**
+ * Otsu's method: the brightness that best separates ink from paper (maximises the
+ * between-class variance of the histogram). Clamped to a sane range so a nearly blank
+ * sheet cannot pick an extreme value. Samples every 3rd pixel for speed.
+ */
+export function otsuThreshold(luma: Uint8Array): number {
+  const hist = new Float64Array(256);
+  let total = 0;
+  for (let i = 0; i < luma.length; i += 3) {
+    hist[luma[i] as number]!++;
+    total++;
+  }
+  let sumAll = 0;
+  for (let t = 0; t < 256; t++) sumAll += t * (hist[t] as number);
+  let wB = 0;
+  let sumB = 0;
+  let best = 128;
+  let bestVar = -1;
+  for (let t = 0; t < 256; t++) {
+    wB += hist[t] as number;
+    if (wB === 0) continue;
+    const wF = total - wB;
+    if (wF === 0) break;
+    sumB += t * (hist[t] as number);
+    const mB = sumB / wB;
+    const mF = (sumAll - sumB) / wF;
+    const v = wB * wF * (mB - mF) * (mB - mF);
+    if (v > bestVar) {
+      bestVar = v;
+      best = t;
+    }
+  }
+  return Math.max(60, Math.min(190, best));
+}
+
 export interface TraceSettings {
   /** Ink = brightness below this (0–255). */
   threshold: number;

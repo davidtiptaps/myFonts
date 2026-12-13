@@ -10,9 +10,10 @@ import { newDrawingLayer, type DrawingLayer } from '../layers/model.ts';
 import type { Project } from '../library/model.ts';
 import { getGlyph, listGlyphs, putGlyph } from '../storage/index.ts';
 import { h } from '../ui/dom.ts';
+import type { PathNode } from '../editor/types.ts';
 import { fieldRow, section } from '../ui/list.ts';
 import { presentSheet, showAlert } from '../ui/overlay.ts';
-import { cellGeometry, looksLikeSheet, lumaOf, SHEET_CELLS, SHEET_COLS, SHEET_H, SHEET_ROWS, SHEET_W, traceCell, type TraceSettings, type TracedCell } from './sheet.ts';
+import { cellGeometry, looksLikeSheet, lumaOf, otsuThreshold, SHEET_CELLS, SHEET_COLS, SHEET_H, SHEET_ROWS, SHEET_W, traceCell, type TraceSettings, type TracedCell } from './sheet.ts';
 
 const PREVIEW_CELL = 88;
 
@@ -72,8 +73,24 @@ function openPreview(project: Project, luma: Uint8Array, existing: Map<string, G
   preview.width = SHEET_COLS * PREVIEW_CELL;
   preview.height = SHEET_ROWS * PREVIEW_CELL;
   const status = h('div', { class: 'pc-status', text: 'Tracing…' });
-  const slider = (min: number, max: number, value: number): HTMLInputElement => h('input', { attrs: { type: 'range', min: String(min), max: String(max), value: String(value) } });
-  const threshold = slider(40, 160, 128);
+  const slider = (min: number, max: number, value: number): HTMLInputElement => h('input', { class: 'pc-range', attrs: { type: 'range', min: String(min), max: String(max), value: String(value) } });
+  // Threshold is picked automatically (Otsu) and only shown under Advanced.
+  const autoThreshold = otsuThreshold(luma);
+  const threshold = slider(40, 200, autoThreshold);
+  const sample = h('input', { class: 'row-input', attrs: { type: 'text', value: 'Hamburgefonstiv', autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false' } });
+  const sampleCanvas = h('canvas', { class: 'pc-sample' });
+  sampleCanvas.width = 1200;
+  sampleCanvas.height = 200;
+  const advancedBox = h('input', { class: 'pc-check', attrs: { type: 'checkbox' } });
+  const advancedRow = h('label', { class: 'row' }, h('span', { class: 'row-label', text: 'Advanced' }), advancedBox);
+  const resetAuto = h('button', { class: 'pc-link', text: 'Reset to Auto', attrs: { type: 'button' } });
+  const advanced = section([fieldRow('Threshold', threshold), h('div', { class: 'row' }, resetAuto)], undefined, 'Threshold: how dark a pixel must be to count as ink. Chosen automatically for your sheet; only change it if letters look too thin or too heavy.');
+  advanced.style.display = 'none';
+  advancedBox.addEventListener('change', () => (advanced.style.display = advancedBox.checked ? '' : 'none'));
+  resetAuto.addEventListener('click', () => {
+    threshold.value = String(autoThreshold);
+    later(trace);
+  });
   const smoothing = slider(0, 100, 20);
   const bearing = slider(0, 150, 50);
   const replaceBox = h('input', { class: 'pc-check', attrs: { type: 'checkbox' } });
@@ -84,10 +101,13 @@ function openPreview(project: Project, luma: Uint8Array, existing: Map<string, G
     { class: 'grouped' },
     h('div', { class: 'pc-stage' }, preview, status),
     section(
-      [fieldRow('Threshold', threshold), fieldRow('Smoothing', smoothing), fieldRow('Spacing', bearing)],
+      [fieldRow('Smoothing', smoothing), fieldRow('Spacing', bearing)],
       'Trace',
-      'Threshold: how dark a pixel must be to count as ink. Smoothing: higher means fewer points and rounder curves. Spacing: room left on each side of every letter.',
+      'Tap any letter above to see it large, before and after smoothing, with its outline points. Smoothing: higher means fewer points and rounder curves. Spacing: room on each side of every letter (dotted lines in each box, and the sample word below).',
     ),
+    section([fieldRow('Sample', sample), h('div', { class: 'row pc-sample-row' }, sampleCanvas)], 'Spacing Preview'),
+    section([advancedRow], undefined),
+    advanced,
     section([replaceRow], 'Existing Glyphs', 'Off: letters already drawn in myFonts are left alone (shown faded) and only empty ones are filled. On: the sheet replaces them.'),
   );
 
@@ -121,7 +141,19 @@ function openPreview(project: Project, luma: Uint8Array, existing: Map<string, G
       const r = results[i];
       if (!r) return;
       ctx.globalAlpha = skipped(ch) ? 0.3 : 1;
-      ctx.setTransform(g.scale, 0, 0, -g.scale, ox + (PREVIEW_CELL - r.advanceWidth * g.scale) / 2, oy + g.baseline);
+      const left = ox + (PREVIEW_CELL - r.advanceWidth * g.scale) / 2;
+      // Side bearings: dotted lines at the left and right edge of the advance box.
+      ctx.save();
+      ctx.setLineDash([2, 3]);
+      ctx.strokeStyle = 'rgba(255,59,48,0.8)';
+      for (const lx of [left, left + r.advanceWidth * g.scale]) {
+        ctx.beginPath();
+        ctx.moveTo(lx, oy + 4);
+        ctx.lineTo(lx, oy + PREVIEW_CELL - 4);
+        ctx.stroke();
+      }
+      ctx.restore();
+      ctx.setTransform(g.scale, 0, 0, -g.scale, left, oy + g.baseline);
       drawInk(ctx, { contours: r.contours, strokes: [] }, ink);
       ctx.globalAlpha = 1;
     });
@@ -134,7 +166,55 @@ function openPreview(project: Project, luma: Uint8Array, existing: Map<string, G
       found++;
       if (skipped(ch)) skips++;
     });
-    status.textContent = found === 0 ? 'No black ink found. Is the drawing black on white? Try raising the threshold.' : `${found} letters found · ${skips} left alone`;
+    paintSample();
+    status.textContent = found === 0 ? 'No black ink found. Is the drawing black on white? Try Advanced > Threshold.' : skips === found ? `${found} letters found, all already drawn. Turn on Replace Drawn Glyphs to import them.` : `${found} letters found · ${skips} left alone`;
+  }
+
+  /** Sample word set with the traced glyphs and their advances, so Spacing is visible. */
+  function paintSample(): void {
+    const ctx = sampleCanvas.getContext('2d');
+    if (!ctx) return;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, sampleCanvas.width, sampleCanvas.height);
+    const ink = getComputedStyle(sampleCanvas).color;
+    const upm = project.unitsPerEm;
+    const asc = project.ascender;
+    const des = project.descender;
+    const scale = (sampleCanvas.height * 0.8) / Math.max(1, asc - des);
+    const base = sampleCanvas.height * 0.1 + asc * scale;
+    let x = 12;
+    for (const chr of sample.value) {
+      if (chr === ' ') {
+        x += upm * 0.3 * scale;
+        continue;
+      }
+      const i = SHEET_CELLS.indexOf(chr);
+      const r = i >= 0 ? results[i] : null;
+      if (!r) {
+        x += upm * 0.5 * scale;
+        continue;
+      }
+      ctx.setTransform(scale, 0, 0, -scale, x, base);
+      drawInk(ctx, { contours: r.contours, strokes: [] }, ink);
+      x += r.advanceWidth * scale;
+      if (x > sampleCanvas.width) break;
+    }
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+  }
+  sample.addEventListener('input', paintSample);
+
+  // Every letter on the sheet already has a drawing in this font (e.g. drawn in-app earlier), so
+  // leaving "Replace Drawn Glyphs" off would import nothing. Switch it on once, and say so.
+  let autoDone = false;
+  function autoReplace(): void {
+    if (autoDone) return;
+    autoDone = true;
+    const found = results.flatMap((r, i) => (r && SHEET_CELLS[i] != null ? [SHEET_CELLS[i] as string] : []));
+    if (found.length && found.every((ch) => skipped(ch))) {
+      replaceBox.checked = true;
+      paint();
+      status.textContent = `${found.length} letters found. They are already drawn in this font, so Replace Drawn Glyphs was turned on. Turn it off to keep your existing letters.`;
+    }
   }
 
   /** Re-trace in small chunks so the sheet stays responsive; a newer run cancels an older one. */
@@ -150,20 +230,30 @@ function openPreview(project: Project, luma: Uint8Array, existing: Map<string, G
     let i = 0;
     const step = (): void => {
       if (mine !== generation) return;
-      const stop = Math.min(SHEET_CELLS.length, i + 8);
-      for (; i < stop; i++) if (SHEET_CELLS[i] !== null) next[i] = traceCell(luma, SHEET_W, i, project, settings);
+      // Time budget (not a cell count) so a slider drag is never blocked for long.
+      const t0 = performance.now();
+      for (; i < SHEET_CELLS.length && performance.now() - t0 < 10; i++) if (SHEET_CELLS[i] !== null) next[i] = traceCell(luma, SHEET_W, i, project, settings);
       results = next;
-      paint();
+      if (i >= SHEET_CELLS.length || i % 13 < 4) paint();
       if (i < SHEET_CELLS.length) window.setTimeout(step, 0);
+      else autoReplace();
     };
     step();
   }
   const later = (fn: () => void): void => {
     window.clearTimeout(timer);
-    timer = window.setTimeout(fn, 120);
+    timer = window.setTimeout(fn, 60);
   };
   for (const el of [threshold, smoothing, bearing]) el.addEventListener('input', () => later(trace));
   replaceBox.addEventListener('change', () => paint());
+  preview.addEventListener('click', (e) => {
+    const rect = preview.getBoundingClientRect();
+    const col = Math.floor(((e.clientX - rect.left) / rect.width) * SHEET_COLS);
+    const rw = Math.floor(((e.clientY - rect.top) / rect.height) * SHEET_ROWS);
+    const i = rw * SHEET_COLS + col;
+    const ch = SHEET_CELLS[i];
+    if (ch != null && col >= 0 && col < SHEET_COLS && rw >= 0 && rw < SHEET_ROWS) openDetail(project, luma, i, ch, currentSettings());
+  });
 
   presentSheet({
     title: 'Import Sheet',
@@ -182,7 +272,7 @@ function openPreview(project: Project, luma: Uint8Array, existing: Map<string, G
         if (r && ch != null && !skipped(ch)) todo.push({ r, ch });
       });
       if (!todo.length) {
-        await alertOk('Nothing to Import', 'No new letters were found. Check the threshold, or turn on Replace Drawn Glyphs.');
+        await alertOk('Nothing to Import', 'No new letters were found. Turn on Replace Drawn Glyphs.');
         return false;
       }
       for (const { r, ch } of todo) {
@@ -214,4 +304,72 @@ export function applyTrace(g: Glyph, r: TracedCell): void {
   g.advanceWidth = r.advanceWidth;
   g.complete = false;
   g.updatedAt = Date.now();
+}
+
+/**
+ * Large before/after view of one letter: left = unsmoothed (slider 0), right = current
+ * smoothing, each with its outline points (dots = points, lines = curve handles).
+ */
+function openDetail(project: Project, luma: Uint8Array, index: number, ch: string, settings: TraceSettings): void {
+  const SIZE = 340;
+  const g = cellGeometry(project, SIZE);
+  const make = (label: string, s: TraceSettings): HTMLElement => {
+    const r = traceCell(luma, SHEET_W, index, project, s);
+    const cv = h('canvas', { class: 'pc-detail' });
+    const dpr = 2;
+    cv.width = SIZE * dpr;
+    cv.height = SIZE * dpr;
+    const ctx = cv.getContext('2d');
+    let points = 0;
+    if (ctx && r) {
+      const ink = getComputedStyle(cv).color;
+      ctx.scale(dpr, dpr);
+      ctx.strokeStyle = 'rgba(128,128,128,0.5)';
+      ctx.beginPath();
+      ctx.moveTo(8, g.baseline);
+      ctx.lineTo(SIZE - 8, g.baseline);
+      ctx.stroke();
+      const left = (SIZE - r.advanceWidth * g.scale) / 2;
+      ctx.setLineDash([3, 4]);
+      ctx.strokeStyle = 'rgba(255,59,48,0.85)';
+      for (const lx of [left, left + r.advanceWidth * g.scale]) {
+        ctx.beginPath();
+        ctx.moveTo(lx, 8);
+        ctx.lineTo(lx, SIZE - 8);
+        ctx.stroke();
+      }
+      ctx.setLineDash([]);
+      ctx.save();
+      ctx.globalAlpha = 0.28;
+      ctx.setTransform(g.scale * dpr, 0, 0, -g.scale * dpr, left * dpr, g.baseline * dpr);
+      drawInk(ctx, { contours: r.contours, strokes: [] }, ink);
+      ctx.restore();
+      const P = (x: number, y: number): [number, number] => [left + x * g.scale, g.baseline - y * g.scale];
+      for (const c of r.contours) for (const n of c.nodes as PathNode[]) {
+        points++;
+        const [px, py] = P(n.x, n.y);
+        for (const [hx, hy] of [[n.ix, n.iy], [n.ox, n.oy]] as const) {
+          if (hx === n.x && hy === n.y) continue;
+          const [qx, qy] = P(hx, hy);
+          ctx.strokeStyle = 'rgba(0,122,255,0.6)';
+          ctx.beginPath();
+          ctx.moveTo(px, py);
+          ctx.lineTo(qx, qy);
+          ctx.stroke();
+        }
+        ctx.fillStyle = ink;
+        ctx.beginPath();
+        ctx.arc(px, py, 2.6, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    return h('div', { class: 'pc-detail-col' }, cv, h('div', { class: 'pc-detail-cap', text: `${label} · ${points} points` }));
+  };
+  const content = h(
+    'div',
+    { class: 'grouped' },
+    h('div', { class: 'pc-detail-row' }, make('No smoothing', { ...settings, errorPx: smoothingToError(0) }), make('Current smoothing', settings)),
+    h('div', { class: 'group-footer', text: 'Dots are outline points, blue lines are curve handles, red dotted lines are the side bearings. Fewer points means smoother, simpler letters.' }),
+  );
+  presentSheet({ title: `Letter “${ch}”`, content });
 }

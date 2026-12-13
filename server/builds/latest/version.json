@@ -1,4 +1,4 @@
 {
-  "version": "1.8.3",
-  "notes": "Fixes Import Procreate Sheet doing nothing: the file picker now opens straight from your tap, then asks which font."
+  "version": "1.8.4",
+  "notes": "Import Sheet: smoother sliders, tap a letter to see smoothing, automatic threshold, visible spacing"
 }

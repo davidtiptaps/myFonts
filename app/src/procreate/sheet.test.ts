@@ -92,3 +92,14 @@ describe('applyTrace', () => {
     expect(g.advanceWidth).toBe(r?.advanceWidth);
   });
 });
+
+import { otsuThreshold } from './sheet.ts';
+describe('otsuThreshold', () => {
+  it('splits black ink from white paper', () => {
+    const l = new Uint8Array(3000).fill(255);
+    l.fill(10, 0, 600);
+    const t = otsuThreshold(l);
+    expect(t).toBeGreaterThanOrEqual(60);
+    expect(t).toBeLessThan(255);
+  });
+});
