@@ -111,6 +111,7 @@ Read this file instead of the original spec. Keep it up to date after every deli
   fails if package.json and version.json differ.
 
 ## Changelog
+- v1.10.1: Type Preview Letters/Background rows (`.pv-crow`): label on its own line, swatches wrap below, 44 px tap targets (30 px dot, ring via ::before), disc button always visible. Not visually checked in a browser.
 - v1.10.0: Seven new glyphs `~ \ € ^ < > ©` (GLYPH_SET now 96 incl. space; names in `export/build.ts`; OS/2 Latin-1 + currency ranges). Procreate sheet is now 8 rows: new symbols fill the old spare cells 62-64 and 90, the rest in row 8 (cells 91-93); instructions moved to 94-96, legend 97. Older 7-row sheets still import (`sheetRowsOf`, importer pads with blank paper); `looksLikeSheet` accepts both. fidelity test treats its fixture as a 7-row sheet. Automatic ordinals (`export/ordinals.ts`, GSUB in `export/tables.ts` `makeGsub`, `addOrdinals` in build.ts): "1st 2nd 3rd 14th" -> after a digit, st/nd/rd/th letters swap to generated superscript glyphs (`s.sups` etc., 60% scale, lifted by 0.4 x capHeight, built from the drawn lowercase; only letters actually drawn). Lookup via chain-context rules in features `calt` (default on) and `ordn`. Type Preview + SVG/PDF use the same rule (`layoutText` option `ordinals`, `PlacedGlyph.sup`). Validated with fontTools (GSUB parse + rule simulation); OTS not run.
 - v1.9.7: Export screen labels read "Export OpenType .otf (Recommended)" and "Export TrueType .ttf".
 - v1.9.6: Export screen row reads "Export OpenType (Recommended)".

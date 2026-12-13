@@ -417,7 +417,15 @@ select.row-input { -webkit-appearance: none; appearance: none; text-align: right
 .pv-bgs { display: flex; flex: 1; align-items: center; justify-content: flex-end; gap: 10px; }
 .pv-bg { width: 30px; height: 30px; border-radius: 50%; box-shadow: inset 0 0 0 1px var(--sep); }
 .pv-bg.on { box-shadow: inset 0 0 0 1px var(--sep), 0 0 0 2px var(--bg2), 0 0 0 4px var(--label); }
-.pv-bg-picker { width: 34px; height: 30px; padding: 0; border: 0; background: none; }
+.pv-bg-picker { width: 44px; height: 44px; padding: 7px; border: 0; background: none; }
+/* Colour rows: label on its own line, swatches wrap below it, each a 44 px tap target (30 px dot). */
+.pv-crow { flex-wrap: wrap; row-gap: 0; padding-top: 8px; padding-bottom: 8px; }
+.pv-crow .row-label { flex: 1 0 100%; }
+.pv-crow .pv-bgs { flex: 1 0 100%; flex-wrap: wrap; justify-content: flex-start; gap: 0; margin-left: -7px; }
+.pv-crow .pv-bg { position: relative; box-sizing: border-box; width: 44px; height: 44px; border: 7px solid transparent; background-clip: padding-box; box-shadow: none; }
+.pv-crow .pv-bg::before { content: ''; position: absolute; inset: -1px; border-radius: 50%; box-shadow: inset 0 0 0 1px var(--sep); }
+.pv-crow .pv-bg.on::before { inset: -4px; box-shadow: inset 0 0 0 2px var(--label); }
+.pv-crow .pv-btn { min-height: 44px; min-width: 56px; justify-content: center; margin-right: 6px; }
 
 /* ---------- kerning editor ---------- */
 .kern-stage { background: var(--bg2); border-radius: 10px; margin: 0 16px 24px; overflow: hidden; }

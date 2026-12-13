@@ -1,4 +1,4 @@
 {
-  "version": "1.10.0",
-  "notes": "New symbols ~ \\ € ^ < > © (also on the Procreate template), and automatic raised ordinals: 1st 2nd 3rd 14th"
+  "version": "1.10.1",
+  "notes": "Type Preview: Letters and Background color rows now wrap below their label with 44 px swatches, disc button always visible"
 }
