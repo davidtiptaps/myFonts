@@ -1,1 +1,1 @@
-{ "version": "1.8.0", "notes": "A banner now appears on any screen when a new version is available, with an Update button. After updating, myFonts reopens the same font, letter or screen you were on, and any unsaved drawing is saved first." }
+{ "version": "1.8.1", "notes": "Procreate template: removed the gray ghost letters; the small letter in each box's top-right corner stays. Labelled guide lines, shaded small-letter zone and instructions remain." }

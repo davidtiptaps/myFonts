@@ -10,7 +10,7 @@ async function shareTemplate(project: Project): Promise<void> {
   const answer = await showAlert({
     title: 'Procreate Template',
     message:
-      'The sheet has one box per letter. In every box:\n• Thick blue line = BASELINE. Letters stand on it.\n• Shaded band = small letters (up to x-height). Capitals and numbers go up to Cap height; g j p q y tails hang down to Descender.\n• The light-gray ghost letter shows roughly the size and place.\n\nSteps:\n1. Save the template to Photos (Save Image).\n2. In Procreate: Photos ▸ Import a photo. The canvas becomes the sheet.\n3. Add a new layer and draw each letter in black inside its box.\n4. Share ▸ PNG (leave the guides on, they are ignored).\n5. Back here: Import Procreate Sheet.',
+      'The sheet has one box per letter. In every box:\n• Thick blue line = BASELINE. Letters stand on it.\n• Shaded band = small letters (up to x-height). Capitals and numbers go up to Cap height; g j p q y tails hang down to Descender.\n• The small letter in the top-right corner says which letter the box is for.\n\nSteps:\n1. Save the template to Photos (Save Image).\n2. In Procreate: Photos ▸ Import a photo. The canvas becomes the sheet.\n3. Add a new layer and draw each letter in black inside its box.\n4. Share ▸ PNG (leave the guides on, they are ignored).\n5. Back here: Import Procreate Sheet.',
     buttons: [
       { label: 'Cancel', value: 'cancel', style: 'cancel' },
       { label: 'Share Template', value: 'share' },

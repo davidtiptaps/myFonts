@@ -1,5 +1,5 @@
 // Draws the Procreate template sheet (PNG): labelled guide lines, shaded small-letter zone,
-// a ghost letter in every box and an instructions panel in the spare boxes. Everything is
+// a letter label in each box corner and an instructions panel in the spare boxes. Everything is
 // lighter than any import threshold, so it can stay visible when exporting from Procreate:
 // only the black ink gets traced.
 
@@ -18,15 +18,11 @@ const C = {
   mid: '#bfd3f5',
   far: '#d9e3f7',
   label: '#98b2e0',
-  ghost: '#d6d6d6',
   text: '#a8a8a8',
   spare: '#f3f3f3',
   border: '#dcdcdc',
 };
 const FONT = '-apple-system, Helvetica, Arial, sans-serif';
-/** Helvetica-ish proportions, so the ghost letter can be scaled to the project's own heights. */
-const GHOST_CAP = 0.716;
-const GHOST_X = 0.523;
 const INSTR_CELL = 62; // first of the three spare cells in the digits row
 const LEGEND_CELL = 90; // the spare cell after the symbols
 
@@ -78,14 +74,6 @@ export function drawTemplate(canvas: HTMLCanvasElement, project: Project): void 
     ctx.fillRect(o.x, at(project.capHeight), CELL_PX, at(project.xHeight) - at(project.capHeight));
     ctx.fillStyle = C.band;
     ctx.fillRect(o.x, at(project.xHeight), CELL_PX, at(0) - at(project.xHeight));
-    // Ghost letter showing size and position (lowercase sized by x-height, the rest by cap height).
-    const isLower = ch >= 'a' && ch <= 'z';
-    const size = isLower ? (project.xHeight * g.scale) / GHOST_X : (project.capHeight * g.scale) / GHOST_CAP;
-    ctx.font = `400 ${size}px ${FONT}`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'alphabetic';
-    ctx.fillStyle = C.ghost;
-    ctx.fillText(ch, o.x + CELL_PX / 2, at(0));
     // Guide lines.
     line(x0, at(project.ascender), x1, C.far, 2, [10, 8]);
     line(x0, at(project.descender), x1, C.far, 2, [10, 8]);
@@ -141,8 +129,8 @@ export function drawTemplate(canvas: HTMLCanvasElement, project: Project): void 
     '2. Stand every letter ON the thick blue BASELINE.',
     '3. Small letters reach up to x-height (top of the shaded band); capitals and numbers reach Cap height.',
     '4. Tails (g j p q y) hang below the baseline, down to Descender.',
-    '5. The light-gray ghost letter shows roughly the size and place. Trace it or ignore it.',
-    'Blue lines, shading and ghost letters are ignored on import: only black ink is read.',
+    '5. The small letter in each box corner tells you which letter the box is for.',
+    'Blue lines, shading and corner letters are ignored on import: only black ink is read.',
   ];
   let ty = io.y + 62;
   for (const t of tips) {
