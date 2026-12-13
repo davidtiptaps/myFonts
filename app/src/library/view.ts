@@ -189,7 +189,7 @@ export function libraryPage(nav: NavStack, resume: Route[] = []): PageSpec {
     return el;
   };
 
-  const procreateBtn: HTMLElement = barButton(icon('photo', 24), 'Procreate', () => procreateMenu(procreateBtn));
+  const procreateBtn: HTMLElement = barButton('Export Template', 'Export Template', () => procreateMenu(procreateBtn));
   /** Re-opens the screens that were showing before an app update (no animation). */
   const restore = async (): Promise<void> => {
     const first = resume[0];

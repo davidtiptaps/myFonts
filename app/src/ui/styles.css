@@ -457,7 +457,8 @@ select.row-input { -webkit-appearance: none; appearance: none; text-align: right
 
 .pc-preview { cursor: pointer; }
 .pc-range { touch-action: none; flex: 1; min-width: 0; height: 44px; accent-color: var(--label); }
-.pc-sample { width: 100%; height: auto; aspect-ratio: 6 / 1; color: var(--label); }
+.pc-sample-scroll { width: 100%; overflow-x: auto; overflow-y: hidden; -webkit-overflow-scrolling: touch; touch-action: pan-x; }
+.pc-sample { display: block; min-width: 100%; color: var(--label); }
 .pc-sample-row { padding: 6px 12px; }
 .pc-link { background: none; border: 0; color: var(--label); font: inherit; text-decoration: underline; padding: 8px 0; }
 .pc-detail-row { display: flex; flex-wrap: wrap; gap: 14px; justify-content: center; margin-bottom: 12px; }

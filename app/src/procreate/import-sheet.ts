@@ -88,7 +88,7 @@ function openPreview(project: Project, luma: Uint8Array, existing: Map<string, G
   // Threshold is picked automatically (Otsu) and only shown under Advanced.
   const autoThreshold = otsuThreshold(luma);
   const threshold = slider(40, MAX_THRESHOLD, autoThreshold);
-  const sample = h('input', { class: 'row-input', attrs: { type: 'text', value: 'Hamburgefonstiv', autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false' } });
+  const sample = h('input', { class: 'row-input', attrs: { type: 'text', value: 'Hamburgefonstiv 0123456789 .,;:!?\'"-&@()', autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false' } });
   const sampleCanvas = h('canvas', { class: 'pc-sample' });
   sampleCanvas.width = 1200;
   sampleCanvas.height = 200;
@@ -116,7 +116,7 @@ function openPreview(project: Project, luma: Uint8Array, existing: Map<string, G
       'Trace',
       'Tap any letter above to see it large, before and after smoothing, with its outline points. Smoothing: higher means fewer points and rounder curves. Spacing: room on each side of every letter (dotted lines in each box, and the sample word below).',
     ),
-    section([fieldRow('Sample', sample), h('div', { class: 'row pc-sample-row' }, sampleCanvas)], 'Spacing Preview'),
+    section([fieldRow('Sample', sample), h('div', { class: 'row pc-sample-row' }, h('div', { class: 'pc-sample-scroll' }, sampleCanvas))], 'Spacing Preview'),
     section([advancedRow], undefined),
     advanced,
     section([replaceRow], 'Existing Glyphs', 'Off: letters already drawn in myFonts are left alone (shown faded) and only empty ones are filled. On: the sheet replaces them.'),
@@ -193,22 +193,29 @@ function openPreview(project: Project, luma: Uint8Array, existing: Map<string, G
     const des = project.descender;
     const scale = (sampleCanvas.height * 0.8) / Math.max(1, asc - des);
     const base = sampleCanvas.height * 0.1 + asc * scale;
+    // Pass 1 measures the whole sample so the canvas can grow wider than its field; the field then
+    // scrolls left to right (high Spacing no longer cuts the sample off). Pass 2 paints.
+    const advanceOf = (chr: string): { r: (typeof results)[number] | null; adv: number } => {
+      if (chr === ' ') return { r: null, adv: upm * 0.3 * scale };
+      const i = SHEET_CELLS.indexOf(chr);
+      const r = i >= 0 ? (results[i] ?? null) : null;
+      return { r, adv: r ? r.advanceWidth * scale : upm * 0.5 * scale };
+    };
+    let total = 24;
+    for (const chr of sample.value) total += advanceOf(chr).adv;
+    const w = Math.max(1200, Math.ceil(total));
+    if (sampleCanvas.width !== w) sampleCanvas.width = w; // resizing also clears
+    sampleCanvas.style.width = `${w / 2}px`; // 2x backing store: 200 px tall shows at 100 px
+    sampleCanvas.style.height = `${sampleCanvas.height / 2}px`;
+    ctx.clearRect(0, 0, sampleCanvas.width, sampleCanvas.height);
     let x = 12;
     for (const chr of sample.value) {
-      if (chr === ' ') {
-        x += upm * 0.3 * scale;
-        continue;
+      const { r, adv } = advanceOf(chr);
+      if (r) {
+        ctx.setTransform(scale, 0, 0, -scale, x, base);
+        drawInk(ctx, { contours: r.contours, strokes: [] }, ink);
       }
-      const i = SHEET_CELLS.indexOf(chr);
-      const r = i >= 0 ? results[i] : null;
-      if (!r) {
-        x += upm * 0.5 * scale;
-        continue;
-      }
-      ctx.setTransform(scale, 0, 0, -scale, x, base);
-      drawInk(ctx, { contours: r.contours, strokes: [] }, ink);
-      x += r.advanceWidth * scale;
-      if (x > sampleCanvas.width) break;
+      x += adv;
     }
     ctx.setTransform(1, 0, 0, 1, 0, 0);
   }

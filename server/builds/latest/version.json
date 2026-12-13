@@ -1,4 +1,4 @@
 {
-  "version": "1.9.2",
-  "notes": "Import Sheet: Smoothing now starts at its lowest, Threshold on Auto."
+  "version": "1.9.3",
+  "notes": "Export Template text button; Import Sheet sample includes numbers and punctuation and scrolls sideways"
 }
