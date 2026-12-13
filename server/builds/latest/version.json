@@ -1,4 +1,4 @@
 {
-  "version": "1.9.0",
-  "notes": "Procreate template exports at 2x (8320 x 4480) with a width grid; import works at any sheet size and accepts transparent PNGs"
+  "version": "1.8.10",
+  "notes": "Procreate import: low-resolution sheets are lightly de-noised before tracing, so outlines are smoother and keep the exact shape (checked against a real sheet: no ink more than 2 px from the source)."
 }
