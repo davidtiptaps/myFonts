@@ -1,1 +1,1 @@
-{ "version": "1.5.0", "notes": "Better drawing: the line is steadied while you draw (what you see is what you keep), Smoothing slider now also on Brush, pen start/end hooks and thickness wobble fixed, lower latency on iPad." }
+{ "version": "1.6.0", "notes": "Procreate import: download a template sheet with baseline guides, draw letters in Procreate, import the exported PNG; every cell is auto-traced to vectors with threshold, smoothing and spacing controls and a preview." }

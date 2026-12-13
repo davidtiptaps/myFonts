@@ -410,3 +410,9 @@ select.row-input { -webkit-appearance: none; appearance: none; text-align: right
 .kern-value { width: 72px; text-align: center; font-size: 17px; font-variant-numeric: tabular-nums; background: transparent; border: 0; color: inherit; }
 .kern-reset { margin-left: auto; color: var(--label2); font-size: 15px; padding: 6px 4px; }
 .kern-reset:disabled { opacity: 0.35; }
+
+/* Procreate sheet import */
+.pc-stage { display: flex; flex-direction: column; align-items: center; gap: 10px; margin-bottom: 28px; }
+.pc-preview { width: 100%; max-width: 760px; aspect-ratio: 13 / 7; color: var(--label); background: var(--bg2); border-radius: 10px; box-shadow: 0 0 0 0.5px var(--sep); }
+.pc-status { color: var(--label2); font-size: 15px; text-align: center; }
+.pc-check { margin-left: auto; width: 22px; height: 22px; accent-color: currentColor; }

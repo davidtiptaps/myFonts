@@ -7,6 +7,7 @@ import { h } from '../ui/dom.ts';
 import { icon } from '../ui/icons.ts';
 import { barButton, type NavStack, type PageHandle, type PageSpec } from '../ui/nav.ts';
 import { previewPage } from '../preview/view.ts';
+import { procreateMenuItems } from '../procreate/index.ts';
 import { exportPage } from '../export/page.ts';
 import { showMenu, type MenuItem } from '../ui/overlay.ts';
 import { GLYPH_SAVED, glyphEditorPage, glyphTitle } from './page.ts';
@@ -111,7 +112,7 @@ export function glyphGridPage(nav: NavStack, initial: Project, items: (handle: P
   scheme.addEventListener('change', onScheme);
 
   const more = barButton(icon('ellipsis', 24), 'Font actions', (btn) => {
-    if (handle) showMenu(btn, items(handle));
+    if (handle) showMenu(btn, [...procreateMenuItems(project), ...items(handle)]);
   });
 
   const previewBtn = barButton(icon('textformat', 24), 'Type Preview', () => void nav.push(previewPage(project)));

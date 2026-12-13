@@ -1,0 +1,137 @@
+// Procreate template sheet: pure layout and tracing math (no DOM).
+//
+// The sheet is one image, 13 columns × 7 rows of square cells. The user draws
+// one glyph per cell (black on white) in Procreate and exports a PNG. Because
+// the app made the grid it knows exactly where each glyph's baseline, x-height
+// and cap height are inside every cell, so no per-letter alignment is needed:
+// a pixel's position maps straight to font units.
+//
+// Row layout (each group starts on a new row):
+//   A–M / N–Z · a–m / n–z · 0–9 (+3 spare) · 25 symbols (+1 spare)
+
+import { flatten } from '../editor/geometry.ts';
+import { vectorize } from '../editor/trace.ts';
+import type { Contour, Pt } from '../editor/types.ts';
+import type { Project } from '../library/model.ts';
+
+export const SHEET_COLS = 13;
+export const SHEET_ROWS = 7;
+/** Cell edge in pixels at the canonical size (template and import both work at this size). */
+export const CELL_PX = 320;
+export const SHEET_W = SHEET_COLS * CELL_PX;
+export const SHEET_H = SHEET_ROWS * CELL_PX;
+/** The em box (descender..ascender) fills this fraction of a cell's height. */
+const EM_FILL = 0.78;
+/** Pixels ignored at every cell edge so a stray border line or neighbour overspill is not traced. */
+const EDGE_INSET = 5;
+
+const upper = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'];
+const lower = [...'abcdefghijklmnopqrstuvwxyz'];
+const digits = [...'0123456789'];
+const symbols = [...`.,;:!?'"-_()[]{}/@&#%+=*$`];
+
+/** Sheet cells in reading order; null = spare cell. */
+export const SHEET_CELLS: readonly (string | null)[] = (() => {
+  const out: (string | null)[] = [];
+  for (const group of [upper, lower, digits, symbols]) {
+    const rows = Math.ceil(group.length / SHEET_COLS);
+    for (let i = 0; i < rows * SHEET_COLS; i++) out.push(group[i] ?? null);
+  }
+  return out;
+})();
+
+export interface CellGeometry {
+  /** Pixels per font unit. */
+  scale: number;
+  /** y of the baseline inside a cell, in pixels from the cell top. */
+  baseline: number;
+}
+
+/** Where the font metrics fall inside one cell, for this project's metrics. */
+export function cellGeometry(p: Pick<Project, 'ascender' | 'descender'>, cell = CELL_PX): CellGeometry {
+  const em = Math.max(1, p.ascender - p.descender);
+  const scale = (cell * EM_FILL) / em;
+  const pad = (cell - em * scale) / 2;
+  return { scale, baseline: pad + p.ascender * scale };
+}
+
+export function cellOrigin(index: number, cell = CELL_PX): Pt {
+  return { x: (index % SHEET_COLS) * cell, y: Math.floor(index / SHEET_COLS) * cell };
+}
+
+/** Does an image of this size have the sheet's proportions (within 3%)? */
+export function looksLikeSheet(w: number, h: number): boolean {
+  if (w <= 0 || h <= 0) return false;
+  return Math.abs(w / h / (SHEET_W / SHEET_H) - 1) < 0.03;
+}
+
+/** Brightness 0–255 of every pixel, composited over white (transparent = paper). */
+export function lumaOf(data: Uint8ClampedArray, pixels: number): Uint8Array {
+  const out = new Uint8Array(pixels);
+  for (let i = 0; i < pixels; i++) {
+    const a = (data[i * 4 + 3] ?? 255) / 255;
+    const l = (0.2126 * (data[i * 4] ?? 255) + 0.7152 * (data[i * 4 + 1] ?? 255) + 0.0722 * (data[i * 4 + 2] ?? 255)) * a + 255 * (1 - a);
+    out[i] = Math.round(l);
+  }
+  return out;
+}
+
+export interface TraceSettings {
+  /** Ink = brightness below this (0–255). */
+  threshold: number;
+  /** Curve-fit tolerance in pixels; larger = smoother, fewer points. */
+  errorPx: number;
+  /** Space kept on each side of the ink, in font units. */
+  sideBearing: number;
+}
+
+export interface TracedCell {
+  contours: Contour[];
+  advanceWidth: number;
+}
+
+/**
+ * Trace one cell. Returns null when the cell holds no ink. Vertical position
+ * comes from the template (baseline), horizontal position is normalised: the
+ * ink's left edge is moved to `sideBearing` and the advance is ink + 2 bearings.
+ */
+export function traceCell(luma: Uint8Array, imageW: number, index: number, project: Pick<Project, 'ascender' | 'descender'>, s: TraceSettings): TracedCell | null {
+  const o = cellOrigin(index);
+  const size = CELL_PX - 2 * EDGE_INSET;
+  const mask = new Uint8Array(size * size);
+  let any = false;
+  for (let y = 0; y < size; y++) {
+    const row = (o.y + EDGE_INSET + y) * imageW + o.x + EDGE_INSET;
+    for (let x = 0; x < size; x++) {
+      if ((luma[row + x] as number) < s.threshold) {
+        mask[y * size + x] = 1;
+        any = true;
+      }
+    }
+  }
+  if (!any) return null;
+  const g = cellGeometry(project);
+  // Mask pixel-corner (y down) -> font units (y up), x relative to the cell's left edge.
+  const raw = vectorize(mask, size, size, {
+    toFont: (p) => ({ x: (p.x + EDGE_INSET) / g.scale, y: (g.baseline - (p.y + EDGE_INSET)) / g.scale }),
+    errorPx: s.errorPx,
+    minArea: 14,
+  });
+  if (!raw.length) return null;
+  let xMin = Infinity;
+  let xMax = -Infinity;
+  for (const c of raw) for (const p of flatten(c.nodes, true, 6)) {
+    xMin = Math.min(xMin, p.x);
+    xMax = Math.max(xMax, p.x);
+  }
+  const dx = s.sideBearing - xMin;
+  for (const c of raw) for (const n of c.nodes) {
+    n.x = Math.round(n.x + dx);
+    n.ix = Math.round(n.ix + dx);
+    n.ox = Math.round(n.ox + dx);
+    n.y = Math.round(n.y);
+    n.iy = Math.round(n.iy);
+    n.oy = Math.round(n.oy);
+  }
+  return { contours: raw, advanceWidth: Math.round(xMax - xMin + 2 * s.sideBearing) };
+}
