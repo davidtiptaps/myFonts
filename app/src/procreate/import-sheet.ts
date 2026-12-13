@@ -102,7 +102,7 @@ function openPreview(project: Project, luma: Uint8Array, existing: Map<string, G
     threshold.value = String(autoThreshold);
     later(trace);
   });
-  const smoothing = slider(0, 100, 20);
+  const smoothing = slider(0, 100, 0);
   const bearing = slider(0, 150, 50);
   const replaceBox = h('input', { class: 'pc-check', attrs: { type: 'checkbox' } });
   const replaceRow = h('label', { class: 'row' }, h('span', { class: 'row-label', text: 'Replace Drawn Glyphs' }), replaceBox);
