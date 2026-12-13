@@ -4,6 +4,7 @@
 
 import { animate, h } from './dom.ts';
 import { icon } from './icons.ts';
+import type { Route } from './resume.ts';
 
 export interface PageSpec {
   title: string;
@@ -17,6 +18,8 @@ export interface PageSpec {
   onDestroy?: () => void;
   /** Full-screen content (editor canvas): no large title, bar always opaque, no page scrolling. */
   fullBleed?: boolean;
+  /** Describes this screen as plain data so it can be re-opened after an app update. */
+  route?: () => Route;
 }
 
 export interface PageHandle {
@@ -47,6 +50,23 @@ export class NavStack {
 
   get depth(): number {
     return this.stack.length;
+  }
+
+  /** Routes of all open screens, bottom first (screens without a route are skipped). */
+  routes(): Route[] {
+    return this.stack.flatMap((e) => {
+      const r = e.spec.route?.();
+      if (!r) return [];
+      const scroll = e.el.querySelector<HTMLElement>('.page-scroll')?.scrollTop ?? 0;
+      return [scroll > 0 ? { ...r, scroll } : r];
+    });
+  }
+
+  /** Scrolls the top page (used when restoring; content may still be loading, so retry briefly). */
+  scrollTopPageTo(y: number): void {
+    const el = this.stack.at(-1)?.el.querySelector<HTMLElement>('.page-scroll');
+    if (!el || y <= 0) return;
+    for (const ms of [50, 250, 700]) window.setTimeout(() => { el.scrollTop = y; }, ms);
   }
 
   async push(spec: PageSpec, animated = true): Promise<PageHandle> {

@@ -2,11 +2,12 @@
 
 import { exportLibraryBackup, getLastBackup, restoreFromText } from '../export/library.ts';
 import { pickFile } from '../layers/import.ts';
-import { applyUpdate, fetchLatestVersion, isNewer, getLastSync, getPinRecord, getServerUrl, changePin, isValidPin, removePin, setPin, setServerUrl, syncNow, SyncAuthError, unlockWithPin, getSessionPin, getDeviceName, setDeviceName } from '../sync/index.ts';
+import { fetchLatestVersion, isNewer, getLastSync, getPinRecord, getServerUrl, changePin, isValidPin, removePin, setPin, setServerUrl, syncNow, SyncAuthError, unlockWithPin, getSessionPin, getDeviceName, setDeviceName } from '../sync/index.ts';
 import { isPersisted, storageEstimate } from '../storage/index.ts';
 import { APPEARANCES, loadAppearance, saveAppearance, type Appearance } from './appearance.ts';
 import { h } from './dom.ts';
 import { row, section } from './list.ts';
+import { performUpdate } from './update-flow.ts';
 import { confirmDestructive, presentSheet, promptText, showAlert, showProgress } from './overlay.ts';
 
 const LABELS: Record<Appearance, string> = { system: 'System', light: 'Light', dark: 'Dark' };
@@ -54,13 +55,7 @@ async function checkForUpdates(): Promise<void> {
       buttons: [{ label: 'Later', value: 'later', style: 'cancel' }, { label: 'Update Now', value: 'update' }],
     });
     if (choice.button !== 'update') return;
-    const progress = showProgress('Updating to ' + latest.version, 'Starting…');
-    try {
-      await applyUpdate((label) => progress.setStep(label));
-    } catch (e) {
-      await progress.close();
-      await note('Update Failed', errText(e));
-    }
+    await performUpdate(latest);
   } catch (e) {
     await note('Couldn’t Check for Updates', errText(e));
   }

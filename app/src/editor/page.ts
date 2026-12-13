@@ -7,6 +7,7 @@ import { h } from '../ui/dom.ts';
 import { icon, type IconName } from '../ui/icons.ts';
 import { barButton, type PageHandle, type PageSpec } from '../ui/nav.ts';
 import { confirmDestructive, promptText, showAlert, showMenu } from '../ui/overlay.ts';
+import { registerFlush } from '../ui/resume.ts';
 import { EditorView, type Tool } from './canvas.ts';
 import { boundsOf, flatten } from './geometry.ts';
 import { BrushTool, EraserTool, MonolineTool, SelectTool, type EditorDoc, type Selection } from './tools.ts';
@@ -565,6 +566,8 @@ export function glyphEditorPage(project: Project, startIndex: number): PageSpec 
     if (document.visibilityState === 'hidden') void save();
   };
   document.addEventListener('visibilitychange', onHide);
+  // Lets the update flow write out unsaved drawing work before the page reloads.
+  const unregisterFlush = registerFlush(() => save());
 
   view.tool = tools[current];
   updateChrome();
@@ -573,6 +576,7 @@ export function glyphEditorPage(project: Project, startIndex: number): PageSpec 
 
   return {
     title: glyphTitle(GLYPH_SET[index] ?? 'A'),
+    route: () => ({ kind: 'editor', projectId: project.id, index }),
     content,
     fullBleed: true,
     trailing: [undoBtn, redoBtn, layersBtn, doneBtn, moreBtn],
@@ -584,6 +588,7 @@ export function glyphEditorPage(project: Project, startIndex: number): PageSpec 
         void save();
       document.removeEventListener('keydown', onKey);
       document.removeEventListener('visibilitychange', onHide);
+      unregisterFlush();
       view.destroy();
     },
   };

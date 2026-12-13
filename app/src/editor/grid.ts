@@ -121,6 +121,7 @@ export function glyphGridPage(nav: NavStack, initial: Project, items: (handle: P
 
   return {
     title: project.name,
+    route: () => ({ kind: 'grid', projectId: project.id }),
     content,
     trailing: [exportBtn, previewBtn, more],
     onMount: (hd) => {

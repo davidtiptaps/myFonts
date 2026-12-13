@@ -373,6 +373,7 @@ export function previewPage(project: Project): PageSpec {
 
   return {
     title: 'Type Preview',
+    route: () => ({ kind: 'preview', projectId: project.id }),
     content,
     trailing: [shareBtn],
     onMount: () => void loadGlyphs(),

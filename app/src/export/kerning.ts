@@ -174,6 +174,7 @@ export function kerningPage(project: Project): PageSpec {
 
   return {
     title: 'Kerning',
+    route: () => ({ kind: 'kerning', projectId: project.id }),
     content,
     onMount: () => void load(),
     onDestroy: () => {

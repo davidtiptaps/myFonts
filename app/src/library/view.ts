@@ -5,15 +5,21 @@ import { deleteProject, duplicateProject, listProjects, putProject } from '../st
 import { h } from '../ui/dom.ts';
 import { icon } from '../ui/icons.ts';
 import { glyphGridPage } from '../editor/grid.ts';
+import { glyphEditorPage } from '../editor/page.ts';
+import { exportPage } from '../export/page.ts';
+import { kerningPage } from '../export/kerning.ts';
+import { previewPage } from '../preview/view.ts';
+import type { Route } from '../ui/resume.ts';
 import { fieldRow, section } from '../ui/list.ts';
 import { barButton, type NavStack, type PageHandle, type PageSpec } from '../ui/nav.ts';
 import { confirmDestructive, presentSheet, promptText, showMenu, type MenuItem } from '../ui/overlay.ts';
 import { openSettings } from '../ui/settings.ts';
+import { procreateMenuItems } from '../procreate/index.ts';
 import { createProject, DEFAULT_UPM, duplicateName, formatUpdated, GLYPH_SET, makeId, normalizeName, parseUpm, sortProjects, type Project } from './model.ts';
 
 const LONG_PRESS_MS = 500;
 
-export function libraryPage(nav: NavStack): PageSpec {
+export function libraryPage(nav: NavStack, resume: Route[] = []): PageSpec {
   const grid = h('div', { class: 'library-grid' });
   const content = h('div', { class: 'library' }, grid);
   let projects: Project[] = [];
@@ -34,6 +40,7 @@ export function libraryPage(nav: NavStack): PageSpec {
   };
 
   const menuItems = (p: Project, handle?: PageHandle): MenuItem[] => [
+    ...(handle ? [] : procreateMenuItems(p)),
     { label: 'Rename', icon: 'pencil', action: () => void rename(p, handle) },
     { label: 'Duplicate', icon: 'duplicate', action: () => void duplicate(p) },
     {
@@ -69,6 +76,20 @@ export function libraryPage(nav: NavStack): PageSpec {
     await deleteProject(p.id);
     if (fromProjectPage) await nav.pop();
     await refresh();
+  };
+
+  /** Toolbar Procreate button: pick Export/Import, then which font (skipped when there is only one). */
+  const procreateMenu = (anchor: HTMLElement): void => {
+    if (projects.length === 0) return void newProject();
+    const withFont = (index: 0 | 1) => (): void => {
+      const run = (p: Project): void => void procreateMenuItems(p)[index]?.action();
+      if (projects.length === 1 && projects[0]) return run(projects[0]);
+      window.setTimeout(() => showMenu(anchor, projects.map((p) => ({ label: p.name, icon: 'photo', action: () => run(p) }))), 250);
+    };
+    showMenu(anchor, [
+      { label: 'Export to Procreate', icon: 'photo', action: withFont(0) },
+      { label: 'Import Procreate Sheet', icon: 'share', action: withFont(1) },
+    ]);
   };
 
   const newProject = (): void => {
@@ -146,11 +167,28 @@ export function libraryPage(nav: NavStack): PageSpec {
     return el;
   };
 
-  void refresh();
+  const procreateBtn: HTMLElement = barButton(icon('photo', 24), 'Procreate', () => procreateMenu(procreateBtn));
+  /** Re-opens the screens that were showing before an app update (no animation). */
+  const restore = async (): Promise<void> => {
+    const first = resume[0];
+    const p = first && projects.find((x) => x.id === first.projectId);
+    if (!first || !p) return;
+    await nav.push(glyphGridPage(nav, p, (handle) => menuItems(p, handle)), false);
+    for (const r of resume.slice(1)) {
+      if (r.projectId !== p.id) break;
+      const page = r.kind === 'editor' ? glyphEditorPage(p, r.index ?? 0) : r.kind === 'preview' ? previewPage(p) : r.kind === 'export' ? exportPage(nav, p) : r.kind === 'kerning' ? kerningPage(p) : null;
+      if (!page) break;
+      await nav.push(page, false);
+      if (r.scroll) nav.scrollTopPageTo(r.scroll);
+    }
+    if (first.scroll && nav.depth === 2) nav.scrollTopPageTo(first.scroll);
+  };
+
+  void refresh().then(() => restore());
   return {
     title: 'Fonts',
     content,
-    trailing: [barButton(icon('gear', 24), 'Settings', () => openSettings()), barButton(icon('plus', 26), 'New Font', () => newProject())],
+    trailing: [procreateBtn, barButton(icon('gear', 24), 'Settings', () => openSettings()), barButton(icon('plus', 26), 'New Font', () => newProject())],
     onAppear: () => void refresh(),
   };
 }

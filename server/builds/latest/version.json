@@ -1,1 +1,1 @@
-{ "version": "1.7.0", "notes": "Clearer Procreate template: labelled guide lines (Ascender, Cap height, x-height, Baseline, Descender), shaded small-letter zone, a light-gray ghost letter in every box and an instructions panel on the sheet. Export dialog explains what goes where." }
+{ "version": "1.8.0", "notes": "A banner now appears on any screen when a new version is available, with an Update button. After updating, myFonts reopens the same font, letter or screen you were on, and any unsaved drawing is saved first." }

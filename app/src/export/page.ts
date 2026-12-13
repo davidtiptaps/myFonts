@@ -109,5 +109,5 @@ export function exportPage(nav: NavStack, project: Project): PageSpec {
     summary,
   );
 
-  return { title: 'Export', content, onMount: () => void refresh(), onAppear: () => void refresh() };
+  return { title: 'Export', route: () => ({ kind: 'export', projectId: project.id }), content, onMount: () => void refresh(), onAppear: () => void refresh() };
 }

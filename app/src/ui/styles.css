@@ -429,3 +429,18 @@ select.row-input { -webkit-appearance: none; appearance: none; text-align: right
 .pc-preview { width: 100%; max-width: 760px; aspect-ratio: 13 / 7; color: var(--label); background: var(--bg2); border-radius: 10px; box-shadow: 0 0 0 0.5px var(--sep); }
 .pc-status { color: var(--label2); font-size: 15px; text-align: center; }
 .pc-check { margin-left: auto; width: 22px; height: 22px; accent-color: currentColor; }
+
+/* Update banner: iOS notification-style pill at the top of any screen. */
+.upd-banner {
+  position: fixed; z-index: 9; top: calc(var(--safe-top) + 8px); left: 50%; transform: translateX(-50%);
+  width: min(460px, calc(100vw - 24px)); box-sizing: border-box;
+  display: flex; align-items: center; gap: 10px; padding: 10px 10px 10px 16px;
+  border-radius: 22px; background: var(--bar);
+  -webkit-backdrop-filter: saturate(180%) blur(30px); backdrop-filter: saturate(180%) blur(30px);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.22), 0 0 0 0.5px light-dark(rgba(0, 0, 0, 0.12), rgba(255, 255, 255, 0.16));
+}
+.upd-text { flex: 1; min-width: 0; }
+.upd-title { font-size: 15px; font-weight: 600; }
+.upd-sub { font-size: 13px; opacity: 0.6; }
+.upd-btn { border: 0; border-radius: 999px; padding: 7px 16px; font: inherit; font-size: 15px; font-weight: 600; background: light-dark(#000, #fff); color: light-dark(#fff, #000); }
+.upd-close { border: 0; background: transparent; color: inherit; opacity: 0.5; width: 30px; height: 30px; padding: 0; display: grid; place-items: center; }
