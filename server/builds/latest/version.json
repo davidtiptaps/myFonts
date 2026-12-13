@@ -1,4 +1,4 @@
 {
-  "version": "1.8.5",
-  "notes": "Import Procreate Sheet: when every letter on the sheet is already drawn, Replace Drawn Glyphs is switched on automatically and the dialog explains why."
+  "version": "1.8.6",
+  "notes": "Import Procreate sheet from the + New Font screen; threshold no longer picks up blue guides or corner letters"
 }

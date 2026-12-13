@@ -24,6 +24,11 @@ export const SHEET_H = SHEET_ROWS * CELL_PX;
 const EM_FILL = 0.78;
 /** Pixels ignored at every cell edge so a stray border line or neighbour overspill is not traced. */
 const EDGE_INSET = 5;
+/** Highest usable threshold. All template guide/label colours are brighter (>= 168), so they can never be traced. */
+export const MAX_THRESHOLD = 150;
+/** Corner-label box (top-right of each cell, px from the cell's right/top edge): never traced. */
+const LABEL_W = 80;
+const LABEL_H = 46;
 
 const upper = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'];
 const lower = [...'abcdefghijklmnopqrstuvwxyz'];
@@ -70,6 +75,13 @@ export function lumaOf(data: Uint8ClampedArray, pixels: number): Uint8Array {
   const out = new Uint8Array(pixels);
   for (let i = 0; i < pixels; i++) {
     const a = (data[i * 4 + 3] ?? 255) / 255;
+    const r = data[i * 4] ?? 255;
+    const b = data[i * 4 + 2] ?? 255;
+    // Template guides are blue; ink is black/grey. Clearly bluish pixels are paper.
+    if (a > 0 && b - r > 24) {
+      out[i] = 255;
+      continue;
+    }
     const l = (0.2126 * (data[i * 4] ?? 255) + 0.7152 * (data[i * 4 + 1] ?? 255) + 0.0722 * (data[i * 4 + 2] ?? 255)) * a + 255 * (1 - a);
     out[i] = Math.round(l);
   }
@@ -108,7 +120,7 @@ export function otsuThreshold(luma: Uint8Array): number {
       best = t;
     }
   }
-  return Math.max(60, Math.min(190, best));
+  return Math.max(60, Math.min(MAX_THRESHOLD, best));
 }
 
 export interface TraceSettings {
@@ -133,12 +145,15 @@ export interface TracedCell {
 export function traceCell(luma: Uint8Array, imageW: number, index: number, project: Pick<Project, 'ascender' | 'descender'>, s: TraceSettings): TracedCell | null {
   const o = cellOrigin(index);
   const size = CELL_PX - 2 * EDGE_INSET;
+  const limit = Math.min(s.threshold, MAX_THRESHOLD);
   const mask = new Uint8Array(size * size);
   let any = false;
   for (let y = 0; y < size; y++) {
     const row = (o.y + EDGE_INSET + y) * imageW + o.x + EDGE_INSET;
     for (let x = 0; x < size; x++) {
-      if ((luma[row + x] as number) < s.threshold) {
+      // Skip the corner letter label by position.
+      if (y + EDGE_INSET < LABEL_H && x + EDGE_INSET >= CELL_PX - LABEL_W) continue;
+      if ((luma[row + x] as number) < limit) {
         mask[y * size + x] = 1;
         any = true;
       }

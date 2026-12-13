@@ -103,3 +103,11 @@ describe('otsuThreshold', () => {
     expect(t).toBeLessThan(255);
   });
 });
+
+describe('guide rejection', () => {
+  it('treats blue guide pixels as paper and never traces above MAX_THRESHOLD', () => {
+    // blue baseline #8cb9ff, label grey #a8a8a8, black ink
+    const px = new Uint8ClampedArray([0x8c, 0xb9, 0xff, 255, 0xa8, 0xa8, 0xa8, 255, 0, 0, 0, 255]);
+    expect(Array.from(lumaOf(px, 3))).toEqual([255, 168, 0]);
+  });
+});

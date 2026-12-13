@@ -13,7 +13,7 @@ import { h } from '../ui/dom.ts';
 import type { PathNode } from '../editor/types.ts';
 import { fieldRow, section } from '../ui/list.ts';
 import { presentSheet, showAlert } from '../ui/overlay.ts';
-import { cellGeometry, looksLikeSheet, lumaOf, otsuThreshold, SHEET_CELLS, SHEET_COLS, SHEET_H, SHEET_ROWS, SHEET_W, traceCell, type TraceSettings, type TracedCell } from './sheet.ts';
+import { cellGeometry, looksLikeSheet, lumaOf, MAX_THRESHOLD, otsuThreshold, SHEET_CELLS, SHEET_COLS, SHEET_H, SHEET_ROWS, SHEET_W, traceCell, type TraceSettings, type TracedCell } from './sheet.ts';
 
 const PREVIEW_CELL = 88;
 
@@ -76,7 +76,7 @@ function openPreview(project: Project, luma: Uint8Array, existing: Map<string, G
   const slider = (min: number, max: number, value: number): HTMLInputElement => h('input', { class: 'pc-range', attrs: { type: 'range', min: String(min), max: String(max), value: String(value) } });
   // Threshold is picked automatically (Otsu) and only shown under Advanced.
   const autoThreshold = otsuThreshold(luma);
-  const threshold = slider(40, 200, autoThreshold);
+  const threshold = slider(40, MAX_THRESHOLD, autoThreshold);
   const sample = h('input', { class: 'row-input', attrs: { type: 'text', value: 'Hamburgefonstiv', autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false' } });
   const sampleCanvas = h('canvas', { class: 'pc-sample' });
   sampleCanvas.width = 1200;

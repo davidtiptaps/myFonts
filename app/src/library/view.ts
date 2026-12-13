@@ -10,12 +10,13 @@ import { exportPage } from '../export/page.ts';
 import { kerningPage } from '../export/kerning.ts';
 import { previewPage } from '../preview/view.ts';
 import type { Route } from '../ui/resume.ts';
-import { fieldRow, section } from '../ui/list.ts';
+import { fieldRow, row, section } from '../ui/list.ts';
 import { barButton, type NavStack, type PageHandle, type PageSpec } from '../ui/nav.ts';
 import { confirmDestructive, presentSheet, promptText, showMenu, type MenuItem } from '../ui/overlay.ts';
 import { openSettings } from '../ui/settings.ts';
 import { procreateMenuItems } from '../procreate/index.ts';
-import { startSheetImport } from '../procreate/import-sheet.ts';
+import { importProcreateSheet } from '../procreate/import-sheet.ts';
+import { pickFile } from '../layers/import.ts';
 import { createProject, DEFAULT_UPM, duplicateName, formatUpdated, GLYPH_SET, makeId, normalizeName, parseUpm, sortProjects, type Project } from './model.ts';
 
 const LONG_PRESS_MS = 500;
@@ -41,7 +42,7 @@ export function libraryPage(nav: NavStack, resume: Route[] = []): PageSpec {
   };
 
   const menuItems = (p: Project, handle?: PageHandle): MenuItem[] => [
-    ...(handle ? [] : procreateMenuItems(p)),
+    ...(handle ? [] : procreateMenuItems(p, false)),
     { label: 'Rename', icon: 'pencil', action: () => void rename(p, handle) },
     { label: 'Duplicate', icon: 'duplicate', action: () => void duplicate(p) },
     {
@@ -79,39 +80,40 @@ export function libraryPage(nav: NavStack, resume: Route[] = []): PageSpec {
     await refresh();
   };
 
-  /** Toolbar Procreate button: pick Export/Import, then which font (skipped when there is only one). */
+  /** Toolbar Procreate button: share the template for a font (font picker unless only one). Sheets are imported from the + New Font dialog. */
   const procreateMenu = (anchor: HTMLElement): void => {
     if (projects.length === 0) return void newProject();
-    const withFont = (index: 0 | 1) => (): void => {
-      const run = (p: Project): void => void procreateMenuItems(p)[index]?.action();
-      if (projects.length === 1 && projects[0]) return run(projects[0]);
-      window.setTimeout(() => showMenu(anchor, projects.map((p) => ({ label: p.name, icon: 'photo', action: () => run(p) }))), 250);
-    };
-    showMenu(anchor, [
-      { label: 'Export to Procreate', icon: 'photo', action: withFont(0) },
-      {
-        label: 'Import Procreate Sheet',
-        icon: 'share',
-        immediate: true,
-        action: () =>
-          startSheetImport(async () => {
-            if (projects.length === 1 && projects[0]) return projects[0];
-            return new Promise<Project | null>((resolve) =>
-              showMenu(anchor, projects.map((p) => ({ label: p.name, icon: 'photo', action: () => resolve(p) }))),
-            );
-          }),
-      },
-    ]);
+    const run = (p: Project): void => void procreateMenuItems(p, false)[0]?.action();
+    if (projects.length === 1 && projects[0]) return run(projects[0]);
+    showMenu(anchor, projects.map((p) => ({ label: p.name, icon: 'photo', action: () => run(p) })));
   };
 
   const newProject = (): void => {
     const nameInput = h('input', { attrs: { type: 'text', placeholder: 'My Font', autocapitalize: 'words', autocomplete: 'off', enterkeyhint: 'next', autofocus: '' } });
     const styleInput = h('input', { attrs: { type: 'text', placeholder: 'Regular', autocapitalize: 'words', autocomplete: 'off', enterkeyhint: 'next' } });
     const upmInput = h('input', { attrs: { type: 'text', inputmode: 'numeric', value: String(DEFAULT_UPM), enterkeyhint: 'done' } });
+    // Procreate sheet: the picker opens straight from the tap (iOS gesture rule); the file is
+    // kept and traced into the new font after Create.
+    let sheetFile: File | null = null;
+    const sheetBtn = row({
+      label: 'Import Procreate Sheet…',
+      detail: 'None',
+      accessory: 'chevron',
+      onClick: () => {
+        const picking = pickFile('image/png,image/jpeg,image/*');
+        void picking.then((f) => {
+          if (!f) return;
+          sheetFile = f;
+          const d = sheetBtn.querySelector('.row-detail');
+          if (d) d.textContent = f.name;
+        });
+      },
+    });
     const form = h(
       'div',
       { class: 'grouped' },
       section([fieldRow('Name', nameInput), fieldRow('Style', styleInput)], 'Font'),
+      section([sheetBtn], 'Procreate', 'Optional. Pick your exported sheet PNG; after Create you see the import preview and the glyphs go into this new font.'),
       section([fieldRow('Units per em', upmInput)], 'Metrics', '1000 suits most fonts. Use 2048 to match many TrueType fonts. Allowed: 16 to 16384.'),
     );
     const sheet = presentSheet({
@@ -126,6 +128,10 @@ export function libraryPage(nav: NavStack, resume: Route[] = []): PageSpec {
         await refresh();
         const created = projects.find((x) => x.id === project.id);
         if (created) open(created);
+        if (sheetFile) {
+          const file = sheetFile;
+          window.setTimeout(() => void importProcreateSheet(project, file), 350);
+        }
         return true;
       },
     });

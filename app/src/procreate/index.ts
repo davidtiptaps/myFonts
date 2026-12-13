@@ -20,9 +20,10 @@ async function shareTemplate(project: Project): Promise<void> {
   await deliverFile(await templateBlob(project), templateFileName(project), 'image/png');
 }
 
-export function procreateMenuItems(project: Project): MenuItem[] {
-  return [
+export function procreateMenuItems(project: Project, withImport = true): MenuItem[] {
+  const items: MenuItem[] = [
     { label: 'Procreate Template', icon: 'photo', action: () => void shareTemplate(project) },
-    { label: 'Import Procreate Sheet', icon: 'share', immediate: true, action: () => startSheetImport(async () => project) },
+    ...(withImport ? [<MenuItem>{ label: 'Import Procreate Sheet', icon: 'share', immediate: true, action: () => startSheetImport(async () => project) }] : []),
   ];
+  return items;
 }
