@@ -1,1 +1,1 @@
-{ "version": "1.6.0", "notes": "Procreate import: download a template sheet with baseline guides, draw letters in Procreate, import the exported PNG; every cell is auto-traced to vectors with threshold, smoothing and spacing controls and a preview." }
+{ "version": "1.6.1", "notes": "Fix: the app now reports its real version (1.6.0 build still said 1.5.0, so updates looked stuck). Includes Procreate sheet import." }

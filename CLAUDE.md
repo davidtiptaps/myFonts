@@ -109,6 +109,8 @@ Read this file instead of the original spec. Keep it up to date after every deli
   (semver) and `app/package.json` version, commit, push.
 
 ## Changelog
+- v1.6.1: Fix version string (v1.6.0 bundle was built with package.json 1.5.0, so Settings still showed 1.5.0 after updating). Always bump app/package.json BEFORE building.
+- v1.6.0: Procreate template sheet + sheet import with auto-trace.
 - v1.5.0: Drawing quality. `editor/stabilize.ts`: live One-Euro stabiliser (StreamLine-like; screen-px, speed-adaptive, strength = Smoothing slider `doc.rounding`, now on Brush too; 0 = raw) + pressure/tilt EMA, `finish()` tail catch-up, `fixStartPressure`. `StrokeInput` in tools.ts feeds Brush and Monoline so the live preview IS the kept path (no jump on lift; final pass count reduced). Predicted events (`getPredictedEvents`, Safari 18.2+) extend the preview only. `brushWidth`: linear 30%..170%, pressure 0.5 (mouse/finger) = slider thickness; tilt only widens below 40 deg altitude. Monoline preview drawn as smooth quadratic curve.
 - v1.4.0: Per-device sync. Each install has a random device ID + editable name (Settings > Sync > Device Name); server keeps `data/devices/<id>/` with its own PIN hash and backups, so devices have separate PINs and can't see each other's fonts. Existing shared store migrates (moved) to the first device that syncs with the old PIN. Server restart required; old apps get 426 until updated (Check for Updates still works).
 - v1.3.1: Layer list padding so the active outline is not clipped; toolbar tool-settings/move/edit/delete buttons share one group (no stray divider), disabled tool buttons at 0.4 opacity.
