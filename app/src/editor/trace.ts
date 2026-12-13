@@ -187,12 +187,104 @@ function loopToNodes(loop: readonly Pt[], errorPx: number): PathNode[] {
   return cubicsToNodes(cubics, true);
 }
 
+/**
+ * Sub-pixel contours of a grey-scale field (marching squares). Ink = value below `level`.
+ * Crossings are linearly interpolated along cell edges, so antialiased strokes give smooth,
+ * accurate outlines with no pixel staircase and no lost thin strokes. Coordinates are in
+ * pixel-corner space (pixel (x,y) has its sample at x+0.5, y+0.5), y down.
+ */
+export function traceIso(field: ArrayLike<number>, width: number, height: number, level: number): Pt[][] {
+  // Pad with one paper pixel so every contour closes.
+  const W = width + 2;
+  const H = height + 2;
+  const f = new Float32Array(W * H).fill(255);
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) f[(y + 1) * W + x + 1] = field[y * width + x] as number;
+  const pos = new Map<number, Pt>();
+  const adj = new Map<number, number[]>();
+  const cross = (x0: number, y0: number, horizontal: boolean): number => {
+    const id = 2 * (y0 * W + x0) + (horizontal ? 0 : 1);
+    if (!pos.has(id)) {
+      const a = f[y0 * W + x0] as number;
+      const b = f[horizontal ? y0 * W + x0 + 1 : (y0 + 1) * W + x0] as number;
+      const t = a === b ? 0.5 : Math.max(0, Math.min(1, (level - a) / (b - a)));
+      // Sample (i,j) sits at pixel centre (i - 0.5, j - 0.5) after removing the padding.
+      pos.set(id, { x: x0 - 0.5 + (horizontal ? t : 0), y: y0 - 0.5 + (horizontal ? 0 : t) });
+    }
+    return id;
+  };
+  const link = (a: number, b: number): void => {
+    (adj.get(a) ?? adj.set(a, []).get(a)!).push(b);
+    (adj.get(b) ?? adj.set(b, []).get(b)!).push(a);
+  };
+  for (let y = 0; y < H - 1; y++) {
+    for (let x = 0; x < W - 1; x++) {
+      const vtl = f[y * W + x] as number;
+      const vtr = f[y * W + x + 1] as number;
+      const vbl = f[(y + 1) * W + x] as number;
+      const vbr = f[(y + 1) * W + x + 1] as number;
+      const tl = vtl < level;
+      const tr = vtr < level;
+      const bl = vbl < level;
+      const br = vbr < level;
+      if (tl === tr && tr === bl && bl === br) continue;
+      const edges: number[] = [];
+      const top = (): number => cross(x, y, true);
+      const bottom = (): number => cross(x, y + 1, true);
+      const left = (): number => cross(x, y, false);
+      const right = (): number => cross(x + 1, y, false);
+      if (tl !== tr) edges.push(0);
+      if (tr !== br) edges.push(1);
+      if (bl !== br) edges.push(2);
+      if (tl !== bl) edges.push(3);
+      const id = (e: number): number => (e === 0 ? top() : e === 1 ? right() : e === 2 ? bottom() : left());
+      if (edges.length === 2) link(id(edges[0] as number), id(edges[1] as number));
+      else {
+        // Saddle: the cell centre decides which way the ink connects.
+        const centreInk = (vtl + vtr + vbl + vbr) / 4 < level;
+        const pairs: [number, number][] =
+          tl === centreInk
+            ? tl
+              ? [[0, 1], [2, 3]] // ink diagonal tl/br joined: cut the paper corners tr, bl
+              : [[0, 3], [1, 2]] // paper diagonal tl/br joined: cut tl, br
+            : tl
+              ? [[0, 3], [1, 2]] // tl/br ink separate: cut tl, br
+              : [[0, 1], [2, 3]]; // tr/bl ink separate: cut tr, bl
+        for (const [a, b] of pairs) link(id(a), id(b));
+      }
+    }
+  }
+  const seen = new Set<number>();
+  const loops: Pt[][] = [];
+  for (const start of adj.keys()) {
+    if (seen.has(start)) continue;
+    const loop: Pt[] = [];
+    let prev = -1;
+    let cur = start;
+    while (!seen.has(cur)) {
+      seen.add(cur);
+      loop.push(pos.get(cur) as Pt);
+      const nb = adj.get(cur) as number[];
+      const next = nb.find((n) => n !== prev && !seen.has(n)) ?? nb.find((n) => !seen.has(n));
+      if (next === undefined) break;
+      prev = cur;
+      cur = next;
+    }
+    if (loop.length >= 3) loops.push(loop);
+  }
+  return loops;
+}
+
 export function vectorize(mask: Uint8Array, width: number, height: number, opts: VectorizeOptions): Contour[] {
+  return vectorizeLoops(traceLoops(mask, width, height), opts);
+}
+
+/** Boundary loops (pixel-corner space) -> oriented, curve-fitted contours. */
+export function vectorizeLoops(loops: Pt[][], opts: VectorizeOptions): Contour[] {
   const minArea = opts.minArea ?? 6;
   const errorPx = opts.errorPx ?? 0.6;
   const contours: Contour[] = [];
   const flats: Pt[][] = [];
-  for (const loop of traceLoops(mask, width, height)) {
+  for (const loop of loops) {
     if (Math.abs(signedArea(loop)) < minArea) continue;
     const nodes = loopToNodes(loop, errorPx).map((nd) => {
       const p = opts.toFont({ x: nd.x, y: nd.y });

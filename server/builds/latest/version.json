@@ -1,4 +1,4 @@
 {
-  "version": "1.8.6",
-  "notes": "Import Procreate sheet from the + New Font screen; threshold no longer picks up blue guides or corner letters"
+  "version": "1.8.7",
+  "notes": "Procreate import: smooth sub-pixel tracing, no missing pixels"
 }

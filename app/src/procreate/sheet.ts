@@ -10,7 +10,7 @@
 //   A–M / N–Z · a–m / n–z · 0–9 (+3 spare) · 25 symbols (+1 spare)
 
 import { flatten } from '../editor/geometry.ts';
-import { vectorize } from '../editor/trace.ts';
+import { traceIso, vectorizeLoops } from '../editor/trace.ts';
 import type { Contour, Pt } from '../editor/types.ts';
 import type { Project } from '../library/model.ts';
 
@@ -75,14 +75,12 @@ export function lumaOf(data: Uint8ClampedArray, pixels: number): Uint8Array {
   const out = new Uint8Array(pixels);
   for (let i = 0; i < pixels; i++) {
     const a = (data[i * 4 + 3] ?? 255) / 255;
-    const r = data[i * 4] ?? 255;
-    const b = data[i * 4 + 2] ?? 255;
-    // Template guides are blue; ink is black/grey. Clearly bluish pixels are paper.
-    if (a > 0 && b - r > 24) {
-      out[i] = 255;
-      continue;
-    }
-    const l = (0.2126 * (data[i * 4] ?? 255) + 0.7152 * (data[i * 4 + 1] ?? 255) + 0.0722 * (data[i * 4 + 2] ?? 255)) * a + 255 * (1 - a);
+    // Brightness = the BRIGHTEST channel. Black ink is dark in every channel, while the
+    // template's blue guides keep a high blue channel, so guides read as paper, and ink
+    // drawn (or antialiased) over a guide still reads as ink: no holes where letters cross
+    // the baseline. (A hue test used to blank those pixels.)
+    const m = Math.max(data[i * 4] ?? 255, data[i * 4 + 1] ?? 255, data[i * 4 + 2] ?? 255);
+    const l = m * a + 255 * (1 - a);
     out[i] = Math.round(l);
   }
   return out;
@@ -120,7 +118,7 @@ export function otsuThreshold(luma: Uint8Array): number {
       best = t;
     }
   }
-  return Math.max(60, Math.min(MAX_THRESHOLD, best));
+  return Math.max(60, Math.min(128, best));
 }
 
 export interface TraceSettings {
@@ -146,23 +144,24 @@ export function traceCell(luma: Uint8Array, imageW: number, index: number, proje
   const o = cellOrigin(index);
   const size = CELL_PX - 2 * EDGE_INSET;
   const limit = Math.min(s.threshold, MAX_THRESHOLD);
-  const mask = new Uint8Array(size * size);
+  // Grey field of the cell (guide/label areas forced to paper), contoured at sub-pixel
+  // precision: the antialiased edge itself places the outline, so there is no staircase.
+  const field = new Uint8Array(size * size).fill(255);
   let any = false;
   for (let y = 0; y < size; y++) {
     const row = (o.y + EDGE_INSET + y) * imageW + o.x + EDGE_INSET;
     for (let x = 0; x < size; x++) {
       // Skip the corner letter label by position.
       if (y + EDGE_INSET < LABEL_H && x + EDGE_INSET >= CELL_PX - LABEL_W) continue;
-      if ((luma[row + x] as number) < limit) {
-        mask[y * size + x] = 1;
-        any = true;
-      }
+      const v = luma[row + x] as number;
+      field[y * size + x] = v;
+      if (v < limit) any = true;
     }
   }
   if (!any) return null;
   const g = cellGeometry(project);
   // Mask pixel-corner (y down) -> font units (y up), x relative to the cell's left edge.
-  const raw = vectorize(mask, size, size, {
+  const raw = vectorizeLoops(traceIso(field, size, size, limit), {
     toFont: (p) => ({ x: (p.x + EDGE_INSET) / g.scale, y: (g.baseline - (p.y + EDGE_INSET)) / g.scale }),
     errorPx: s.errorPx,
     minArea: 14,

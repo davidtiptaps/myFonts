@@ -62,6 +62,8 @@ export async function importProcreateSheet(project: Project, picked?: File): Pro
   if (!ctx) return;
   ctx.fillStyle = '#fff';
   ctx.fillRect(0, 0, SHEET_W, SHEET_H);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(img, 0, 0, SHEET_W, SHEET_H);
   const luma = lumaOf(ctx.getImageData(0, 0, SHEET_W, SHEET_H).data, SHEET_W * SHEET_H);
   const existing = new Map((await listGlyphs(project.id)).map((g) => [g.char, g]));
