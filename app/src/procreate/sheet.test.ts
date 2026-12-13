@@ -111,3 +111,27 @@ describe('guide rejection', () => {
     expect(Array.from(lumaOf(px, 3))).toEqual([255, 168, 0]);
   });
 });
+
+describe('size independence', () => {
+  it('a 2x sheet traces to the same glyph (more exactly) as a 1x sheet', () => {
+    const idx = 30;
+    const one = sheetWith(idx, [[100, 100, 130, 230]]);
+    const W2 = SHEET_W * 2;
+    const two = new Uint8Array(W2 * SHEET_H * 2).fill(255);
+    const o1 = cellOrigin(idx);
+    for (let y = 100 * 2; y < 230 * 2; y++) for (let x = 100 * 2; x < 130 * 2; x++) two[(o1.y * 2 + y) * W2 + o1.x * 2 + x] = 0;
+    const a = traceCell(one, SHEET_W, idx, project, S);
+    const b = traceCell(two, W2, idx, project, S);
+    expect(a).not.toBeNull();
+    expect(b).not.toBeNull();
+    expect(Math.abs(a!.advanceWidth - b!.advanceWidth)).toBeLessThanOrEqual(6);
+    expect(Math.abs(b!.advanceWidth - (30 / cellGeometry(project).scale + 100))).toBeLessThanOrEqual(2);
+  });
+  it('ignores the corner label box at any size', () => {
+    const W2 = SHEET_W * 2;
+    const luma = new Uint8Array(W2 * SHEET_H * 2).fill(255);
+    const o = cellOrigin(5, CELL_PX * 2);
+    for (let y = 20; y < 80; y++) for (let x = CELL_PX * 2 - 150; x < CELL_PX * 2 - 20; x++) luma[(o.y + y) * W2 + o.x + x] = 0;
+    expect(traceCell(luma, W2, 5, project, S)).toBeNull();
+  });
+});

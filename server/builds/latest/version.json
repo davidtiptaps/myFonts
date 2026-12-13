@@ -1,4 +1,4 @@
 {
-  "version": "1.8.9",
-  "notes": "Font cards on the main screen now show Aa drawn with the font's own A and a glyphs once they exist."
+  "version": "1.9.0",
+  "notes": "Procreate template exports at 2x (8320 x 4480) with a width grid; import works at any sheet size and accepts transparent PNGs"
 }

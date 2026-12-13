@@ -13,7 +13,7 @@ import { h } from '../ui/dom.ts';
 import type { PathNode } from '../editor/types.ts';
 import { fieldRow, section } from '../ui/list.ts';
 import { presentSheet, showAlert } from '../ui/overlay.ts';
-import { cellGeometry, looksLikeSheet, lumaOf, MAX_THRESHOLD, otsuThreshold, SHEET_CELLS, SHEET_COLS, SHEET_H, SHEET_ROWS, SHEET_W, traceCell, type TraceSettings, type TracedCell } from './sheet.ts';
+import { blurLuma, blurSigmaFor, cellGeometry, looksLikeSheet, lumaOf, MAX_THRESHOLD, otsuThreshold, SHEET_CELLS, SHEET_COLS, SHEET_H, SHEET_ROWS, SHEET_W, sheetWidthOf, TEMPLATE_SCALE, traceCell, workCellFor, type TraceSettings, type TracedCell } from './sheet.ts';
 
 const PREVIEW_CELL = 88;
 
@@ -50,22 +50,31 @@ export async function importProcreateSheet(project: Project, picked?: File): Pro
   if (!looksLikeSheet(img.naturalWidth, img.naturalHeight)) {
     await alertOk(
       'Not the Template Sheet',
-      `This image is ${img.naturalWidth} × ${img.naturalHeight}. The sheet should be ${SHEET_COLS} cells wide and ${SHEET_ROWS} tall (the template is ${SHEET_W} × ${SHEET_H}). Use Procreate Template in the font menu, draw inside its cells without changing the canvas size, then export a PNG.`,
+      `This image is ${img.naturalWidth} × ${img.naturalHeight}. The sheet should be ${SHEET_COLS} cells wide and ${SHEET_ROWS} tall (the template is ${SHEET_W * TEMPLATE_SCALE} × ${SHEET_H * TEMPLATE_SCALE}). Use Procreate Template in the font menu, draw inside its cells without changing the canvas size, then export a PNG.`,
     );
     return;
   }
-  // Work at one canonical size so the trace settings mean the same for any resolution.
+  // Work at the image's own resolution, kept between 1x and 2x the canonical sheet (trace settings
+  // are scaled by proportion in traceCell). Rows are drawn one strip at a time: iPad Safari cannot
+  // make one canvas as large as a 2x sheet.
+  const cell = workCellFor(img.naturalWidth);
+  const workW = cell * SHEET_COLS;
   const canvas = document.createElement('canvas');
-  canvas.width = SHEET_W;
-  canvas.height = SHEET_H;
+  canvas.width = workW;
+  canvas.height = cell;
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
   if (!ctx) return;
-  ctx.fillStyle = '#fff';
-  ctx.fillRect(0, 0, SHEET_W, SHEET_H);
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
-  ctx.drawImage(img, 0, 0, SHEET_W, SHEET_H);
-  const luma = lumaOf(ctx.getImageData(0, 0, SHEET_W, SHEET_H).data, SHEET_W * SHEET_H);
+  const raw = new Uint8Array(workW * cell * SHEET_ROWS);
+  const srcRowH = img.naturalHeight / SHEET_ROWS;
+  for (let r = 0; r < SHEET_ROWS; r++) {
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, workW, cell);
+    ctx.drawImage(img, 0, r * srcRowH, img.naturalWidth, srcRowH, 0, 0, workW, cell);
+    raw.set(lumaOf(ctx.getImageData(0, 0, workW, cell).data, workW * cell), r * workW * cell);
+  }
+  const luma = blurLuma(raw, workW, cell * SHEET_ROWS, blurSigmaFor((img.naturalWidth * SHEET_W) / workW));
   const existing = new Map((await listGlyphs(project.id)).map((g) => [g.char, g]));
   openPreview(project, luma, existing);
 }
@@ -234,7 +243,7 @@ function openPreview(project: Project, luma: Uint8Array, existing: Map<string, G
       if (mine !== generation) return;
       // Time budget (not a cell count) so a slider drag is never blocked for long.
       const t0 = performance.now();
-      for (; i < SHEET_CELLS.length && performance.now() - t0 < 10; i++) if (SHEET_CELLS[i] !== null) next[i] = traceCell(luma, SHEET_W, i, project, settings);
+      for (; i < SHEET_CELLS.length && performance.now() - t0 < 10; i++) if (SHEET_CELLS[i] !== null) next[i] = traceCell(luma, sheetWidthOf(luma), i, project, settings);
       results = next;
       if (i >= SHEET_CELLS.length || i % 13 < 4) paint();
       if (i < SHEET_CELLS.length) window.setTimeout(step, 0);
@@ -267,7 +276,7 @@ function openPreview(project: Project, luma: Uint8Array, existing: Map<string, G
       // Trace everything synchronously with the current settings so what is saved matches the sliders.
       generation++;
       const settings = currentSettings();
-      results = SHEET_CELLS.map((ch, i) => (ch === null ? null : traceCell(luma, SHEET_W, i, project, settings)));
+      results = SHEET_CELLS.map((ch, i) => (ch === null ? null : traceCell(luma, sheetWidthOf(luma), i, project, settings)));
       const todo: { r: TracedCell; ch: string }[] = [];
       results.forEach((r, i) => {
         const ch = SHEET_CELLS[i];
@@ -316,7 +325,7 @@ function openDetail(project: Project, luma: Uint8Array, index: number, ch: strin
   const SIZE = 340;
   const g = cellGeometry(project, SIZE);
   const make = (label: string, s: TraceSettings): HTMLElement => {
-    const r = traceCell(luma, SHEET_W, index, project, s);
+    const r = traceCell(luma, sheetWidthOf(luma), index, project, s);
     const cv = h('canvas', { class: 'pc-detail' });
     const dpr = 2;
     cv.width = SIZE * dpr;

@@ -18,6 +18,8 @@ export const SHEET_COLS = 13;
 export const SHEET_ROWS = 7;
 /** Cell edge in pixels at the canonical size (template and import both work at this size). */
 export const CELL_PX = 320;
+/** The exported template is drawn at this multiple of the canonical size (8320 x 4480). The importer works at any size by proportion. */
+export const TEMPLATE_SCALE = 2;
 export const SHEET_W = SHEET_COLS * CELL_PX;
 export const SHEET_H = SHEET_ROWS * CELL_PX;
 /** The em box (descender..ascender) fills this fraction of a cell's height. */
@@ -60,6 +62,21 @@ export function cellGeometry(p: Pick<Project, 'ascender' | 'descender'>, cell = 
   return { scale, baseline: pad + p.ascender * scale };
 }
 
+/** Cell edge in pixels of a sheet image (or its brightness array) that is `imageW` wide. Sheets work by proportion, at any size. */
+export function cellSizeOf(imageW: number): number {
+  return imageW / SHEET_COLS;
+}
+
+/** Width of a sheet brightness array (7 rows of 13 square cells). */
+export function sheetWidthOf(luma: ArrayLike<number>): number {
+  return Math.round(Math.sqrt(luma.length / (SHEET_COLS * SHEET_ROWS))) * SHEET_COLS;
+}
+
+/** Working cell size for an imported sheet: the source resolution, kept between 1x and 2x the canonical cell. */
+export function workCellFor(sourceWidth: number): number {
+  return Math.max(CELL_PX, Math.min(2 * CELL_PX, Math.round(sourceWidth / SHEET_COLS)));
+}
+
 export function cellOrigin(index: number, cell = CELL_PX): Pt {
   return { x: (index % SHEET_COLS) * cell, y: Math.floor(index / SHEET_COLS) * cell };
 }
@@ -82,6 +99,43 @@ export function lumaOf(data: Uint8ClampedArray, pixels: number): Uint8Array {
     const m = Math.max(data[i * 4] ?? 255, data[i * 4 + 1] ?? 255, data[i * 4 + 2] ?? 255);
     const l = m * a + 255 * (1 - a);
     out[i] = Math.round(l);
+  }
+  return out;
+}
+
+/**
+ * Blur strength (px at the canonical sheet size) for a source image of this width. An image
+ * that is smaller than the sheet gets upscaled, which leaves stair-steps and noise correlated
+ * over the upscale factor; a light Gaussian of about 0.4 source pixels removes it without
+ * moving the edge noticeably. Sheets at or above full size need almost none.
+ */
+export function blurSigmaFor(sourceWidth: number): number {
+  return Math.max(0.5, Math.min(2, (0.4 * SHEET_W) / Math.max(1, sourceWidth)));
+}
+
+/** Separable Gaussian blur of a brightness image (edges clamp to the border pixel). */
+export function blurLuma(luma: Uint8Array, w: number, h: number, sigma: number): Uint8Array {
+  const r = Math.max(1, Math.ceil(sigma * 3));
+  const k = new Float32Array(2 * r + 1);
+  let sum = 0;
+  for (let i = -r; i <= r; i++) sum += k[i + r] = Math.exp(-(i * i) / (2 * sigma * sigma));
+  for (let i = 0; i < k.length; i++) k[i] = (k[i] as number) / sum;
+  const tmp = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) {
+    const row = y * w;
+    for (let x = 0; x < w; x++) {
+      let a = 0;
+      for (let i = -r; i <= r; i++) a += (k[i + r] as number) * (luma[row + Math.min(w - 1, Math.max(0, x + i))] as number);
+      tmp[row + x] = a;
+    }
+  }
+  const out = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      let a = 0;
+      for (let i = -r; i <= r; i++) a += (k[i + r] as number) * (tmp[Math.min(h - 1, Math.max(0, y + i)) * w + x] as number);
+      out[y * w + x] = Math.round(a);
+    }
   }
   return out;
 }
@@ -133,6 +187,8 @@ export interface TraceSettings {
 export interface TracedCell {
   contours: Contour[];
   advanceWidth: number;
+  /** Horizontal shift (font units) applied to move the ink to the side bearing; lets tests map back to the source. */
+  shift: number;
 }
 
 /**
@@ -141,30 +197,37 @@ export interface TracedCell {
  * ink's left edge is moved to `sideBearing` and the advance is ink + 2 bearings.
  */
 export function traceCell(luma: Uint8Array, imageW: number, index: number, project: Pick<Project, 'ascender' | 'descender'>, s: TraceSettings): TracedCell | null {
-  const o = cellOrigin(index);
-  const size = CELL_PX - 2 * EDGE_INSET;
+  // Everything below is in pixels of THIS image: fixed pixel sizes (inset, label box, minimum
+  // area, fit tolerance) are scaled by k so a 2x sheet traces exactly like a 1x one, only sharper.
+  const cell = cellSizeOf(imageW);
+  const k = cell / CELL_PX;
+  const inset = Math.max(1, Math.round(EDGE_INSET * k));
+  const labelW = LABEL_W * k;
+  const labelH = LABEL_H * k;
+  const o = cellOrigin(index, cell);
+  const size = Math.round(cell) - 2 * inset;
   const limit = Math.min(s.threshold, MAX_THRESHOLD);
   // Grey field of the cell (guide/label areas forced to paper), contoured at sub-pixel
   // precision: the antialiased edge itself places the outline, so there is no staircase.
   const field = new Uint8Array(size * size).fill(255);
   let any = false;
   for (let y = 0; y < size; y++) {
-    const row = (o.y + EDGE_INSET + y) * imageW + o.x + EDGE_INSET;
+    const row = (o.y + inset + y) * imageW + o.x + inset;
     for (let x = 0; x < size; x++) {
       // Skip the corner letter label by position.
-      if (y + EDGE_INSET < LABEL_H && x + EDGE_INSET >= CELL_PX - LABEL_W) continue;
+      if (y + inset < labelH && x + inset >= cell - labelW) continue;
       const v = luma[row + x] as number;
       field[y * size + x] = v;
       if (v < limit) any = true;
     }
   }
   if (!any) return null;
-  const g = cellGeometry(project);
+  const g = cellGeometry(project, cell);
   // Mask pixel-corner (y down) -> font units (y up), x relative to the cell's left edge.
   const raw = vectorizeLoops(traceIso(field, size, size, limit), {
-    toFont: (p) => ({ x: (p.x + EDGE_INSET) / g.scale, y: (g.baseline - (p.y + EDGE_INSET)) / g.scale }),
-    errorPx: s.errorPx,
-    minArea: 14,
+    toFont: (p) => ({ x: (p.x + inset) / g.scale, y: (g.baseline - (p.y + inset)) / g.scale }),
+    errorPx: s.errorPx * k,
+    minArea: 14 * k * k,
   });
   if (!raw.length) return null;
   let xMin = Infinity;
@@ -182,5 +245,5 @@ export function traceCell(luma: Uint8Array, imageW: number, index: number, proje
     n.iy = Math.round(n.iy);
     n.oy = Math.round(n.oy);
   }
-  return { contours: raw, advanceWidth: Math.round(xMax - xMin + 2 * s.sideBearing) };
+  return { contours: raw, advanceWidth: Math.round(xMax - xMin + 2 * s.sideBearing), shift: dx };
 }
