@@ -1,1 +1,1 @@
-{ "version": "1.6.4", "notes": "Update now shows a spinner with progress steps (downloading, installing, restarting) and a clear error if it fails. Check for Updates shows a spinner too." }
+{ "version": "1.7.0", "notes": "Clearer Procreate template: labelled guide lines (Ascender, Cap height, x-height, Baseline, Descender), shaded small-letter zone, a light-gray ghost letter in every box and an instructions panel on the sheet. Export dialog explains what goes where." }
