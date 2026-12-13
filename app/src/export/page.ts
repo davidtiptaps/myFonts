@@ -101,8 +101,8 @@ export function exportPage(nav: NavStack, project: Project): PageSpec {
     section([kernRow], 'Spacing'),
     section(
       [
-        row({ label: 'Export TrueType (.ttf)', accessory: 'none', onClick: () => void exportFont('ttf') }),
-        row({ label: 'Export OpenType (Recommended)', accessory: 'none', onClick: () => void exportFont('otf') }),
+        row({ label: 'Export TrueType .ttf', accessory: 'none', onClick: () => void exportFont('ttf') }),
+        row({ label: 'Export OpenType .otf (Recommended)', accessory: 'none', onClick: () => void exportFont('otf') }),
       ],
       'Export Font',
     ),
