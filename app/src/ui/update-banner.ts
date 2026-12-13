@@ -19,6 +19,7 @@ export function startUpdateWatcher(): void {
   let snoozeUntil = 0;
   let lastCheck = 0;
   let updating = false;
+  let retries = 0;
 
   const hide = async (): Promise<void> => {
     const b = banner;
@@ -77,9 +78,14 @@ export function startUpdateWatcher(): void {
       if (isNewer(latest.version, __APP_VERSION__)) {
         if (Date.now() >= snoozeUntil) show(latest);
       } else void hide();
-    } catch {
-      // Offline, no server address, or Tailscale off: stay quiet, try again later.
+    } catch (e) {
+      // Offline or Tailscale off: stay quiet, but retry soon (the VPN is often not up yet at launch).
+      console.warn('Update check failed:', e);
+      lastCheck = 0;
+      if (retries < 3) window.setTimeout(() => void check(), 15_000 * ++retries);
+      return;
     }
+    retries = 0;
   };
 
   void check();

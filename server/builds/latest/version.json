@@ -1,4 +1,4 @@
 {
-  "version": "1.10.2",
-  "notes": "Letters and Background colour rows now match: presets, colour wheel and iOS colour picker; tidier buttons"
+  "version": "1.10.3",
+  "notes": "Update banner works even if the server address was never set; retries when the network isn't ready"
 }

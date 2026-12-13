@@ -22,7 +22,9 @@ export function compareVersions(a: string, b: string): number {
 
 /** Asks the server which build it hosts. No PIN needed. */
 export async function fetchLatestVersion(): Promise<VersionInfo> {
-  const base = await getServerUrl();
+  // The app is served by the myFonts server itself, so its own origin is the right fallback when the
+  // Sync server address was never entered (or was cleared): the update check must not depend on it.
+  const base = (await getServerUrl()) ?? (location.protocol === 'https:' || location.protocol === 'http:' ? location.origin : undefined);
   if (!base) throw new Error('Set the server address under Sync first.');
   let res: Response;
   try {

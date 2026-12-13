@@ -42,6 +42,11 @@ describe('update check', () => {
     expect(compareVersions('0.9.0', '0.8.0')).toBeGreaterThan(0);
     expect(compareVersions('0.10.0', '0.9.9')).toBeGreaterThan(0);
     expect(compareVersions('1.0', '1.0.0')).toBe(0);
+    // minor 9 -> 10 must not compare as strings
+    expect(compareVersions('1.10.2', '1.9.7')).toBeGreaterThan(0);
+    expect(compareVersions('1.9.7', '1.10.0')).toBeLessThan(0);
+    expect(isNewer('1.10.0', '1.9.9')).toBe(true);
+    expect(isNewer('1.9.9', '1.10.0')).toBe(false);
     expect(isNewer('0.8.0', '0.8.0')).toBe(false);
     expect(isNewer('0.9.0', '0.8.0')).toBe(true);
   });
