@@ -303,16 +303,40 @@ export function previewPage(project: Project): PageSpec {
     return h('label', { class: 'row' }, h('span', { class: 'row-label fixed', text: label }), input, detail);
   }
 
+  // Both colour rows share one shape: presets, the disc picker button, then the native iOS picker button.
+  const isPreset = (list: readonly string[], c: string): boolean => list.includes(c);
+  const nativeBtn = (label: string, onInput: (c: string) => void): { el: HTMLElement; input: HTMLInputElement } => {
+    const input = h('input', { attrs: { type: 'color', 'aria-label': label } });
+    input.addEventListener('input', () => onInput(input.value));
+    return { el: h('label', { class: 'pv-bg pv-native' }, input), input };
+  };
+
   const bgButtons = BACKGROUNDS.map((c) =>
     h('button', { class: 'pv-bg', attrs: { 'aria-label': `Background ${c}`, style: `background:${c}` }, on: { click: () => setBg(c) } }),
   );
-  const bgPicker = h('input', { class: 'pv-bg-picker', attrs: { type: 'color', 'aria-label': 'Custom background color' } });
-  bgPicker.addEventListener('input', () => setBg(bgPicker.value));
+  const bgDisc = h('button', { class: 'pv-bg pv-disc', attrs: { 'aria-label': 'Background color wheel' }, on: { click: () => openBgPicker() } });
+  const bgNative = nativeBtn('Background color picker', (c) => setBg(c));
   function setBg(c: string): void {
     state.bg = c.toLowerCase();
-    bgPicker.value = state.bg;
+    bgNative.input.value = state.bg;
     bgButtons.forEach((b, i) => b.classList.toggle('on', BACKGROUNDS[i] === state.bg));
+    const custom = !isPreset(BACKGROUNDS, state.bg);
+    bgDisc.classList.toggle('on', custom);
+    bgNative.el.classList.toggle('on', custom);
+    bgDisc.style.setProperty('--dot', custom ? state.bg : 'transparent');
+    bgNative.el.style.setProperty('--dot', custom ? state.bg : 'transparent');
     changed();
+  }
+  function openBgPicker(): void {
+    openColorPicker({
+      value: state.bg,
+      recents: loadRecents(),
+      onChange: (c) => {
+        state.bg = c.toLowerCase();
+        changed();
+      },
+      onDone: (c) => setBg(c),
+    });
   }
 
   // Letter colour: Auto (contrast), the four presets, and a disc picker with recent colours.
@@ -324,18 +348,23 @@ export function previewPage(project: Project): PageSpec {
       return [];
     }
   };
-  const autoBtn = h('button', { class: 'pv-btn', text: 'Auto', attrs: { 'aria-label': 'Automatic letter color' }, on: { click: () => setInk('') } });
+  const autoBtn = h('button', { class: 'pv-bg pv-auto', attrs: { 'aria-label': 'Automatic letter color' }, on: { click: () => setInk('') } });
   const inkBtns = PRESET_COLORS.map((c) =>
     h('button', { class: 'pv-bg', attrs: { 'aria-label': `Letter color ${c}`, style: `background:${c}` }, on: { click: () => setInk(c) } }),
   );
   const discBtn = h('button', { class: 'pv-bg pv-disc', attrs: { 'aria-label': 'Custom letter color' }, on: { click: () => openPicker() } });
+  const inkNative = nativeBtn('Letter color picker', (c) => setInk(c, true));
   function setInk(c: string, remember = false): void {
     state.ink = c.toLowerCase();
     if (remember && c) localStorage.setItem(RECENTS_KEY, JSON.stringify(pushRecent(loadRecents(), c)));
     autoBtn.classList.toggle('on', !state.ink);
     inkBtns.forEach((b, i) => b.classList.toggle('on', PRESET_COLORS[i] === state.ink));
-    discBtn.classList.toggle('on', !!state.ink && !(PRESET_COLORS as readonly string[]).includes(state.ink));
-    discBtn.style.setProperty('--dot', state.ink || 'transparent');
+    const custom = !!state.ink && !isPreset(PRESET_COLORS, state.ink);
+    discBtn.classList.toggle('on', custom);
+    inkNative.el.classList.toggle('on', custom);
+    discBtn.style.setProperty('--dot', custom ? state.ink : 'transparent');
+    inkNative.el.style.setProperty('--dot', custom ? state.ink : 'transparent');
+    if (state.ink) inkNative.input.value = state.ink;
     changed();
   }
   function openPicker(): void {
@@ -364,8 +393,8 @@ export function previewPage(project: Project): PageSpec {
         slider('Size', 'size', 16, 220, 1, (v) => `${Math.round(v)} px`),
         slider('Line Spacing', 'spacing', 0.8, 2.5, 0.05, (v) => `${v.toFixed(2)}×`),
         slider('Tracking', 'tracking', -0.15, 0.6, 0.01, (v) => `${Math.round(v * 100)}%`),
-        h('div', { class: 'row pv-crow' }, h('span', { class: 'row-label', text: 'Letters' }), h('span', { class: 'pv-bgs' }, autoBtn, ...inkBtns, discBtn)),
-        h('div', { class: 'row pv-crow' }, h('span', { class: 'row-label', text: 'Background' }), h('span', { class: 'pv-bgs' }, ...bgButtons, bgPicker)),
+        h('div', { class: 'row pv-crow' }, h('span', { class: 'row-label', text: 'Letters' }), h('span', { class: 'pv-bgs' }, autoBtn, ...inkBtns, discBtn, inkNative.el)),
+        h('div', { class: 'row pv-crow' }, h('span', { class: 'row-label', text: 'Background' }), h('span', { class: 'pv-bgs' }, ...bgButtons, bgDisc, bgNative.el)),
       ],
       ),
     ),

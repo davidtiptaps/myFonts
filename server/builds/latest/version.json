@@ -1,4 +1,4 @@
 {
-  "version": "1.10.1",
-  "notes": "Type Preview: Letters and Background color rows now wrap below their label with 44 px swatches, disc button always visible"
+  "version": "1.10.2",
+  "notes": "Letters and Background colour rows now match: presets, colour wheel and iOS colour picker; tidier buttons"
 }
