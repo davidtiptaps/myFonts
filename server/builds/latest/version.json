@@ -1,4 +1,4 @@
 {
-  "version": "1.8.8",
-  "notes": "Type Preview redesign: fixed-size preview pane that scrolls inside, controls pinned in a bottom dock (portrait) or right-hand inspector (landscape), so sliders never move while dragging."
+  "version": "1.8.9",
+  "notes": "Font cards on the main screen now show Aa drawn with the font's own A and a glyphs once they exist."
 }

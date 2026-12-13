@@ -17,6 +17,7 @@ import { openSettings } from '../ui/settings.ts';
 import { procreateMenuItems } from '../procreate/index.ts';
 import { importProcreateSheet } from '../procreate/import-sheet.ts';
 import { pickFile } from '../layers/import.ts';
+import { attachThumb } from './thumb.ts';
 import { createProject, DEFAULT_UPM, duplicateName, formatUpdated, GLYPH_SET, makeId, normalizeName, parseUpm, sortProjects, type Project } from './model.ts';
 
 const LONG_PRESS_MS = 500;
@@ -149,10 +150,13 @@ export function libraryPage(nav: NavStack, resume: Route[] = []): PageSpec {
       e.stopPropagation();
       showMenu(more, menuItems(p));
     });
+    const sample = h('span', { class: 'card-sample', text: 'Aa' });
+    const preview = h('div', { class: 'card-preview' }, sample, more);
+    attachThumb(preview, sample, p);
     const el = h(
       'div',
       { class: 'card', attrs: { role: 'button', tabindex: '0', 'aria-label': `Open ${p.name}` } },
-      h('div', { class: 'card-preview' }, h('span', { class: 'card-sample', text: 'Aa' }), more),
+      preview,
       h('div', { class: 'card-name', text: p.name }),
       h('div', { class: 'card-detail', text: `${p.style} · ${p.glyphCount} of ${GLYPH_SET.length} glyphs` }),
       h('div', { class: 'card-detail', text: formatUpdated(p.updatedAt, Date.now()) }),
