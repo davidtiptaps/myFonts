@@ -12,7 +12,7 @@ import { EditorView, type Tool } from './canvas.ts';
 import { boundsOf, flatten } from './geometry.ts';
 import { BrushTool, EraserTool, MonolineTool, SelectTool, type EditorDoc, type Selection } from './tools.ts';
 import { openTraceSheet } from './trace-sheet.ts';
-import { emptyGlyph, glyphStatus, hasShapes, type Glyph, type Stroke } from './types.ts';
+import { emptyGlyph, glyphStatus, hasShapes, isSpaceChar, type Glyph, type Stroke } from './types.ts';
 import { makeId } from '../library/model.ts';
 import { baseName, loadImage, pickFile, pickPdfPage, prepareImage, type PreparedImage } from '../layers/import.ts';
 import { drawingLayers, exportShapes, findLayer, newReferenceLayer, type ReferenceLayer } from '../layers/model.ts';
@@ -36,7 +36,8 @@ type Snapshot = Pick<Glyph, 'layers' | 'activeLayerId' | 'advanceWidth'>;
 const snapshot = (g: Glyph): Snapshot => structuredClone({ layers: g.layers, activeLayerId: g.activeLayerId, advanceWidth: g.advanceWidth });
 
 export function countDrawn(all: readonly Glyph[]): number {
-  return all.filter((g) => hasShapes(g)).length;
+  // The space is always counted as drawn by the library card (see `drawnTotal`), so it is skipped here.
+  return all.filter((g) => !isSpaceChar(g.char) && hasShapes(g)).length;
 }
 
 export function glyphEditorPage(project: Project, startIndex: number): PageSpec {
@@ -413,10 +414,10 @@ export function glyphEditorPage(project: Project, startIndex: number): PageSpec 
     deleteBtn.disabled = doc.selection.length === 0;
     undoBtn.disabled = undoStack.length === 0;
     redoBtn.disabled = redoStack.length === 0;
-    const status = glyphStatus(glyph);
+    const status = glyphStatus(glyph, glyph.char);
     doneBtn.classList.toggle('on', status === 'complete');
     doneBtn.setAttribute('aria-label', status === 'complete' ? 'Mark as Not Done' : 'Mark as Done');
-    doneBtn.disabled = !hasShapes(glyph) && glyph.char !== ' ';
+    doneBtn.disabled = !hasShapes(glyph) || isSpaceChar(glyph.char);
     prevBtn.disabled = index === 0;
     nextBtn.disabled = index === GLYPH_SET.length - 1;
     pencilHint.hidden = view.pencilDetected;

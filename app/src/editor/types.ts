@@ -84,8 +84,12 @@ export function hasShapes(g: Pick<Glyph, 'layers'>): boolean {
   return g.layers.some((l) => l.kind === 'drawing' && (l.contours.length > 0 || l.strokes.length > 0));
 }
 
-export function glyphStatus(g: Glyph | undefined): GlyphStatus {
-  if (!g || !hasShapes(g)) return g?.char === ' ' && g.complete ? 'complete' : 'empty';
+/** The space glyph has nothing to draw (only its advance width), so it always counts as done. */
+export const isSpaceChar = (c: string | undefined): boolean => c === ' ' || c === '\u00a0';
+
+export function glyphStatus(g: Glyph | undefined, char?: string): GlyphStatus {
+  if (isSpaceChar(g?.char ?? char)) return 'complete';
+  if (!g || !hasShapes(g)) return 'empty';
   return g.complete ? 'complete' : 'progress';
 }
 

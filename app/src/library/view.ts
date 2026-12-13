@@ -18,7 +18,7 @@ import { procreateMenuItems } from '../procreate/index.ts';
 import { importProcreateSheet } from '../procreate/import-sheet.ts';
 import { pickFile } from '../layers/import.ts';
 import { attachThumb } from './thumb.ts';
-import { createProject, DEFAULT_UPM, duplicateName, formatUpdated, GLYPH_SET, makeId, normalizeName, parseUpm, sortProjects, type Project } from './model.ts';
+import { createProject, DEFAULT_UPM, drawnTotal, duplicateName, formatUpdated, GLYPH_SET, makeId, normalizeName, parseUpm, sortProjects, type Project } from './model.ts';
 
 const LONG_PRESS_MS = 500;
 
@@ -158,7 +158,7 @@ export function libraryPage(nav: NavStack, resume: Route[] = []): PageSpec {
       { class: 'card', attrs: { role: 'button', tabindex: '0', 'aria-label': `Open ${p.name}` } },
       preview,
       h('div', { class: 'card-name', text: p.name }),
-      h('div', { class: 'card-detail', text: `${p.style} · ${p.glyphCount} of ${GLYPH_SET.length} glyphs` }),
+      h('div', { class: 'card-detail', text: `${p.style} · ${drawnTotal(p)} of ${GLYPH_SET.length} glyphs` }),
       h('div', { class: 'card-detail', text: formatUpdated(p.updatedAt, Date.now()) }),
     );
     // Long press: a held touch/pen that does not move opens the menu at the press point.

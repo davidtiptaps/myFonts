@@ -57,6 +57,11 @@ export interface KernPair {
 }
 
 /** Return a new pair list with (left, right) set to `value`; a value of 0 removes the pair. Sorted for stable display. */
+/** Glyphs shown as drawn on a font card: stored ink count plus the space, which is always done. */
+export function drawnTotal(p: Pick<Project, 'glyphCount'>): number {
+  return p.glyphCount + 1;
+}
+
 export function withKern(pairs: readonly KernPair[] | undefined, left: string, right: string, value: number): KernPair[] {
   const rest = (pairs ?? []).filter((k) => !(k.left === left && k.right === right));
   const v = Math.round(value);

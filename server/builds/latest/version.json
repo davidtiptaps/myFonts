@@ -1,4 +1,4 @@
 {
-  "version": "1.10.3",
-  "notes": "Update banner works even if the server address was never set; retries when the network isn't ready"
+  "version": "1.10.4",
+  "notes": "Space always counts as drawn and done (95 of 95)"
 }

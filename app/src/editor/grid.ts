@@ -61,16 +61,15 @@ export function glyphGridPage(nav: NavStack, initial: Project, items: (handle: P
     const c = cells.get(char);
     if (!c) return;
     const g = glyphs.get(char);
-    const status = glyphStatus(g);
+    const status = glyphStatus(g, char);
     c.mark.className = `status-mark status-${status}`;
     c.el.setAttribute('aria-label', `${glyphTitle(char)}, ${STATUS_LABEL[status]}`);
     renderThumbnail(c.canvas, g, project, ink());
   }
 
   function updateSummary(): void {
-    const all = [...glyphs.values()];
-    const drawn = all.filter((g) => glyphStatus(g) !== 'empty').length;
-    const done = all.filter((g) => glyphStatus(g) === 'complete').length;
+    const drawn = GLYPH_SET.filter((c) => glyphStatus(glyphs.get(c), c) !== 'empty').length;
+    const done = GLYPH_SET.filter((c) => glyphStatus(glyphs.get(c), c) === 'complete').length;
     summary.textContent = `${drawn} of ${GLYPH_SET.length} drawn · ${done} done`;
   }
 
